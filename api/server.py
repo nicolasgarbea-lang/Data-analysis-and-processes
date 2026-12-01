@@ -232,7 +232,38 @@ def live_status() -> JSONResponse:
 def live_refresh(req: LiveRefreshRequest | None = None) -> JSONResponse:
     from src.live import refresh as lr
     _, status = lr.refresh_tables(force=bool(req and req.force))
+    _auto_retrain()
     return JSONResponse(_live_status(status, _fetched_at(status)))
+
+
+def _auto_retrain() -> None:
+    """After a download, start the monthly retraining in the background if a new month is due."""
+    from src.models import retrain
+    if retrain.settings()["auto_after_download"]:
+        retrain.start_background(only_if_due=True)
+
+
+class RetrainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    force: bool = False
+    retune: bool | None = None
+
+
+@app.get("/api/live/models")
+def live_models() -> JSONResponse:
+    """Which model versions are in use, the update log and whether an update is running or due."""
+    from src.models import retrain
+    return JSONResponse(retrain.overview())
+
+
+@app.post("/api/live/retrain")
+def live_retrain(req: RetrainRequest | None = None) -> JSONResponse:
+    """Start the monthly update in the background (returns at once; poll /api/live/models)."""
+    from src.models import retrain
+    req = req or RetrainRequest()
+    retrain.start_background(force=req.force, retune=req.retune)
+    return JSONResponse(retrain.overview())
 
 
 @app.post("/api/live/plan")

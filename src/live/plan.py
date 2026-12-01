@@ -3,7 +3,8 @@
 Uses the same code as the backtest:
 
 * inputs   - ``src.features.build_features.build_features(tables, [delivery_date])``
-* models   - ``models/demand_best.joblib`` and ``models/price_best.joblib`` (``ForecastModel``)
+* models   - the newest monthly update in ``data/live/models/`` (src.models.retrain), else
+             ``models/demand_best.joblib`` and ``models/price_best.joblib`` (``ForecastModel``)
 * plan     - ``src.backtest.run_backtest.plan_day(..., settle=False)``, with the tuned decision rules.
   ``plan_day`` reads its inputs through ``run_backtest.load_data`` and ``run_backtest._forecast_index``;
   ``live_context`` replaces both for the duration of one call (guarded by a lock).
@@ -30,7 +31,6 @@ import threading
 from contextlib import contextmanager
 from functools import lru_cache
 
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -81,11 +81,17 @@ def _ts(t) -> str | None:
     return pd.Timestamp(t).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _model_versions() -> dict:
+    from src.models import retrain
+    return {t: retrain.current_info(t) for t in ("demand", "price")}
+
+
 @lru_cache(maxsize=1)
 def load_models() -> dict:
-    folder = ROOT / load_config()["paths"]["models"]
-    return {"demand": joblib.load(folder / "demand_best.joblib"),
-            "price": joblib.load(folder / "price_best.joblib")}
+    """The models in use: the newest accepted monthly update (data/live/models/), else the shipped ones in
+    models/. src.models.retrain clears this cache after an update."""
+    from src.models import retrain
+    return {"demand": retrain.current_model("demand"), "price": retrain.current_model("price")}
 
 
 def battery_params(settings: dict) -> BatteryParams:
@@ -414,6 +420,7 @@ def live_plan(tables: dict, delivery: dt.date | None = None, battery: dict | Non
         "holiday_name": hol_name,
         "event_name": ev,
         "battery": {**{k: float(battery[k]) for k in BATTERY_FIELDS}, "allow_sell": bool(battery.get("allow_sell", False))},
+        "models": _model_versions(),
         "soc_start_mwh": _f(soc0),
         "blocks": blocks,
         "hours": hours,

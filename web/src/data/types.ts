@@ -334,3 +334,45 @@ export interface LivePlanRequest {
   soc_start_mwh?: number;
   overrides?: Partial<LiveOverrides>;
 }
+
+// ---- monthly rolling-window retraining (/api/live/models) ----
+export interface ModelVersion {
+  version: string; // "shipped" or "YYYY-MM"
+  data_until_month: string; // "YYYY-MM"
+  window: string;
+  window_years: number | null;
+  updated_utc: string | null;
+}
+
+export interface RetrainRecord {
+  target: "demand" | "price";
+  unit: string;
+  window_years: number | null;
+  mae_new: number;
+  mae_current: number;
+  mae_naive: number | null;
+  current_version: string;
+  retuned: boolean;
+  accepted: boolean;
+  window_from?: string;
+  window_to?: string;
+  seconds: number;
+}
+
+export interface RetrainLogEntry {
+  month: string;
+  at_utc: string;
+  result: "updated" | "kept";
+  retuned: boolean;
+  models: RetrainRecord[];
+}
+
+export interface ModelsOverview {
+  settings: { demand_window_years: number | null; price_window_years: number | null; tolerance: number; retune_every_months: number; auto_after_download: boolean };
+  current: { demand: ModelVersion; price: ModelVersion };
+  month_done: string;
+  due_month: string | null;
+  next_retune_after: string;
+  status: { running: boolean; step: string | null; started_utc: string | null; error: string | null; last?: { month: string; result: string; detail?: string; at_utc: string } | null };
+  log: RetrainLogEntry[];
+}

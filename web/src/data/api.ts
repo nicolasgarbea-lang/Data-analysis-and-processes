@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Backtest, BatterySettings, DayPlan, Drivers, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, Method, ModelInfo, MonthResult } from "./types";
+import type { Backtest, BatterySettings, DayPlan, Drivers, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, Method, ModelInfo, ModelsOverview, MonthResult } from "./types";
 
 const DATA = `${import.meta.env.BASE_URL}data`;
 
@@ -73,3 +73,15 @@ export const useLiveStatus = (enabled: boolean) => useQuery({ queryKey: ["live-s
 export const useLivePlan = (req: LivePlanRequest | null, enabled: boolean) =>
   useQuery({ queryKey: ["live-plan", req], queryFn: () => planLive(req!), enabled: enabled && !!req, retry: false, staleTime: Infinity, placeholderData: (prev) => prev });
 export const useLiveLog = (enabled: boolean) => useQuery({ queryKey: ["live-log"], queryFn: getLiveLog, enabled, retry: false, staleTime: 60000 });
+
+// ---- monthly rolling-window retraining ----
+export const startRetrain = (force = false, retune: boolean | null = null) => postJson<ModelsOverview>("/api/live/retrain", { force, retune });
+/** Model versions and update log; polls every 3 s while an update runs. */
+export const useModelsOverview = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["live-models"],
+    queryFn: () => getJson<ModelsOverview>("/api/live/models"),
+    enabled,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.status.running ? 3000 : 60000),
+  });

@@ -6,6 +6,7 @@ import { LineChart, ChartLegend } from "../charts/Charts";
 import { OPTION_WORDS } from "../charts/DayRail";
 import { Card, Figures, Fold, PageIntro } from "../ui/Blocks";
 import { BatteryControls, parkFrom, parkSettings, type BatteryPark } from "../ui/BatteryCard";
+import { ModelUpdates } from "../ui/ModelUpdates";
 import { planSentence } from "../ui/sentence";
 import { chf, dec1, dec2, fmtDayMonth, fmtLongDate, int } from "../lib/format";
 import { StartCommands } from "../ui/StartService";
@@ -89,6 +90,7 @@ export function Live() {
       qc.setQueryData(["live-status"], s);
       qc.invalidateQueries({ queryKey: ["live-plan"] });
       qc.invalidateQueries({ queryKey: ["live-log"] });
+      qc.invalidateQueries({ queryKey: ["live-models"] }); // a download can start the monthly model update
     },
   });
   const elapsed = useElapsed(refresh.isPending);
@@ -207,6 +209,10 @@ Last data: ${atDayTime(s.last_timestamp_utc)}`}>
                 <Result plan={p} />
               </div>
             )}
+          </Card>
+
+          <Card n={5} title="Model updates (monthly learning)" hint="The models learn from each finished month on a rolling window.">
+            <ModelUpdates online={online} />
           </Card>
 
           <div className="folds">

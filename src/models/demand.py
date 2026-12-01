@@ -416,11 +416,14 @@ def cv_score(train: pd.DataFrame, fit_predict, n_splits: int = 5) -> list[float]
     return out
 
 
-def tune(df: pd.DataFrame, params: dict, n_trials: int = 30) -> dict:
+def tune(df: pd.DataFrame, params: dict, n_trials: int = 30, train_df: pd.DataFrame | None = None,
+         ladder: bool = True) -> dict:
     """TimeSeriesSplit(5) search on the training period: optuna for the best model's LightGBM,
     small grids for the ladder ridge / random forest / LightGBM."""
     import optuna
-    train_df = split_frame(df, "train")
+    # train_df: rows to tune on (default: the fixed training period; the monthly retraining passes its rolling
+    # window). ladder=False skips the comparison models, which the live forecast does not use.
+    train_df = split_frame(df, "train") if train_df is None else train_df
     best_cfg = dict(params["best"], n_seeds=1, linear_weight=0.0, quantiles=[])
 
     def objective(trial):
@@ -440,6 +443,8 @@ def tune(df: pd.DataFrame, params: dict, n_trials: int = 30) -> dict:
     study.enqueue_trial({k: v for k, v in params["best"]["gbm_params"].items() if k != "subsample_freq"})
     study.optimize(objective, n_trials=n_trials)
     params["best"]["gbm_params"] = {**study.best_params, "subsample_freq": 1}
+    if not ladder:
+        return params
 
     # ladder grids (level target)
     def ladder_cv(p):
