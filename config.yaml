@@ -54,14 +54,15 @@ imbalance:
   surplus_price_factor: 0.8      # extra energy is sold at actual price * 0.8
 
 retraining:
-  # Monthly rolling-window retraining of the live models (src/models/retrain.py). Once a month is complete,
-  # each model is refit on the last N years (the newest month added, the oldest month dropped).
-  demand_window_years: 3      # demand repeats every year: 3 years show every season and holiday 3 times
-  price_window_years: 2       # prices change regime (e.g. 2022), so older prices mislead
-                              # "all" = keep all history (expanding window). Test: reports/window_test.md
+  # Monthly retraining of the live models (src/models/retrain.py). Once a month is complete, each model is
+  # refit with that month added. A number = rolling window of that many years (the oldest month drops out);
+  # "all" = keep all history (expanding window). The window test (reports/window_test.md, Oct 2025 - Oct 2026)
+  # found 3-year demand and 2-year price windows slightly worse than all history, so all history is used.
+  demand_window_years: all
+  price_window_years: all     # recent days already weigh more inside the price model (1-year half-life)
   tolerance: 0.05             # a new model replaces the current one only if its error on the month just ended
                               # is at most 5 % worse (fair test: it is fitted without that month)
-  retune_every_months: 3      # hyper-parameters are searched again every 3 months, on the same rolling window
+  retune_every_months: 3      # hyper-parameters are searched again every 3 months, on the same training rows
   retune_trials: 15           # optuna trials per model in a re-tune
   min_complete_share: 0.98    # a month counts as complete when >= 98 % of its blocks have actual demand and price
   auto_after_download: true   # the app starts the update by itself after "Get today's data" when one is due

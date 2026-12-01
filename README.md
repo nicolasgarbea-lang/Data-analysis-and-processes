@@ -180,43 +180,35 @@ Limits:
 - The weather forecast is the one available when you press the button; before about 09:00 some hours may come from
   an older model run than the backtest used.
 
-## Monthly learning (rolling-window retraining)
+## Monthly learning (retraining every month)
 
 The live models keep learning. Once a month is over and its data is published (the ewz demand file arrives about
-1.5 days late, so around the 3rd), each model is refit on a **rolling window** that ends with that month: the newest
-month is added, the oldest drops out.
+1.5 days late, so around the 3rd), both models are refit with that month added. They train on **all history since
+2019** (an expanding window): nothing is dropped.
 
-| Model | Window | Why |
-|---|---|---|
-| Demand | last **3 years** | demand repeats every year; 3 years show every season and holiday three times |
-| Price | last **2 years** | prices change regime (e.g. 2022), so older prices mislead; recent days already weigh more |
+**Why all history and not a rolling window?** We tested it (`reports/window_test.md`): refitting every month from
+October 2025 to October 2026, a 3-year window for demand and a 2-year window for price were both slightly *worse*
+than all history (demand 4.74 vs 4.43 MW, worse in 11 of 13 months and most in December and January, when 3 winters
+are too few; price 11.16 vs 10.33 EUR/MWh). The price model already gives recent days more weight (1-year
+half-life). A rolling window is still one setting away: put a number of years in `config.yaml`
+(`retraining: demand_window_years / price_window_years`).
 
-**Safety check.** A candidate is first fitted on the window that ends *before* the month and scored on that month,
-next to the model in use. Only if it is at most 5 % worse is it refit with the month included and put in use;
-otherwise the old model stays. **Every 3 months** the LightGBM hyper-parameters are searched again on the window.
-All settings are in `config.yaml` (`retraining`).
+**Safety check.** A candidate is first fitted on the data *before* the month and scored on that month, next to the
+model in use. Only if it is at most 5 % worse is it refit with the month included and put in use; otherwise the old
+model stays. **Every 3 months** the LightGBM hyper-parameters are searched again. All settings: `config.yaml`
+(`retraining`).
 
 ```bash
 .venv\Scripts\python -m src.models.retrain            # update if a new complete month exists
 .venv\Scripts\python -m src.models.retrain --force    # run on the last complete month anyway
 .venv\Scripts\python -m src.models.retrain --retune   # also search the hyper-parameters this time
-.venv\Scripts\python -m src.models.window_test        # rolling window vs all history, Oct 2025 - Oct 2026
+.venv\Scripts\python -m src.models.window_test        # window test: rolling window vs all history
 ```
 
 In the app, the **Plan tomorrow** page has a **Model updates** card (which model is in use, the last check, the log,
 a button). The update also starts by itself after **Get today's data** when a month is due. Updated models are
 saved to `data/live/models/<YYYY-MM>/` (not committed) with `current.json` (in use) and `log.json` (history); the
 shipped models in `models/` are used until the first update.
-
-**What the window test found** (`reports/window_test.md`, monthly refits October 2025 - October 2026, same
-hyper-parameters): with these settings, dropping old data makes both models slightly *worse*. Demand on 3 years
-missed 4.74 MW on average against 4.43 MW on all history (worse in 11 of 13 months, most in December and January,
-when 3 winters are too few). Price on 2 years missed 11.16 against 10.33 EUR/MWh (better in 5 of 13 months; most of
-the gap is October 2026). The safety check therefore rejects most windowed updates and the shipped model stays in
-use. To learn every month without dropping data, set `demand_window_years` / `price_window_years` to `all` in
-`config.yaml` (an expanding window); the rest works the same.
-Code: `src/models/retrain.py`, endpoints `/api/live/models` and `/api/live/retrain`, card `web/src/ui/ModelUpdates.tsx`,
-tests `tests/test_retrain.py`.
 
 ## Before you publish
 

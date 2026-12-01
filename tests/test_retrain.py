@@ -19,6 +19,13 @@ def tmp_models(tmp_path, monkeypatch):
     return tmp_path / "models"
 
 
+@pytest.fixture
+def windows_3_2(monkeypatch):
+    """Rolling windows of 3 (demand) and 2 (price) years, whatever config.yaml says."""
+    real = retrain.settings
+    monkeypatch.setattr(retrain, "settings", lambda: {**real(), "demand_window_years": 3.0, "price_window_years": 2.0})
+
+
 def frame(start="2022-01-01", end="2026-10-31"):
     days = pd.date_range(start, end, freq="D")
     df = pd.DataFrame({"delivery_date": np.repeat(days, 6), "block": np.tile(np.arange(6), len(days))})
@@ -77,7 +84,7 @@ def test_waiting_when_month_incomplete(tmp_models, monkeypatch):
     assert not (tmp_models / "log.json").exists()
 
 
-def test_safety_check_accepts_better_and_keeps_worse(tmp_models, monkeypatch):
+def test_safety_check_accepts_better_and_keeps_worse(tmp_models, windows_3_2, monkeypatch):
     df = frame(end="2026-11-30")
     monkeypatch.setattr(retrain, "feature_table", lambda m1, tables=None: df)
     # current models: demand misses by 10, price by 5; candidates: demand misses by 2 (better), price by 20 (worse)
@@ -135,4 +142,25 @@ def test_overview_without_updates(tmp_models):
     ov = retrain.overview(today=dt.date(2026, 12, 3))
     assert ov["current"]["demand"]["version"] == "shipped"
     assert ov["due_month"] == "2026-11" and ov["log"] == []
-    assert ov["settings"]["demand_window_years"] == 3 and ov["settings"]["price_window_years"] == 2
+    assert "demand_window_years" in ov["settings"] and "price_window_years" in ov["settings"]
+
+
+def test_config_uses_all_history():
+    """The window test found all history better than 3 / 2-year windows; config.yaml uses all history."""
+    s = retrain.settings()
+    assert s["demand_window_years"] is None and s["price_window_years"] is None
+
+
+def test_all_history_update_trains_from_the_start(tmp_models, monkeypatch):
+    df = frame(end="2026-11-30")
+    monkeypatch.setattr(retrain, "feature_table", lambda m1, tables=None: df)
+    monkeypatch.setattr(retrain, "current_model", lambda t: Const(0.0))
+    starts = []
+    def fit(train, params, cfg=None, quantiles=True):
+        starts.append(train["delivery_date"].min())
+        return Const(300.0)
+    monkeypatch.setattr(retrain.dm, "fit_best", fit)
+    monkeypatch.setattr(retrain.pm, "fit_best", fit)
+    monkeypatch.setattr(retrain.joblib, "dump", lambda obj, f, compress=3: f.write_bytes(b"x"))
+    retrain.run_update(today=dt.date(2026, 12, 3))
+    assert starts and all(s == pd.Timestamp("2022-01-01") for s in starts)   # nothing dropped

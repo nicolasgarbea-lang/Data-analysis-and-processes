@@ -211,7 +211,7 @@ Last data: ${atDayTime(s.last_timestamp_utc)}`}>
             )}
           </Card>
 
-          <Card n={5} title="Model updates (monthly learning)" hint="The models learn from each finished month on a rolling window.">
+          <Card n={5} title="Model updates (monthly learning)" hint="The models learn from each finished month.">
             <ModelUpdates online={online} />
           </Card>
 

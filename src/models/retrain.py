@@ -1,8 +1,10 @@
-"""Monthly rolling-window retraining of the live forecast models.
+"""Monthly retraining of the live forecast models.
 
 Once a month is complete (its actual demand and prices are published, around the 3rd of the next month), each
-model is refit on a rolling window that ends with that month: the newest month is added and the oldest month
-drops out. Window lengths are set in config.yaml (`retraining`): 3 years for demand, 2 years for price.
+model is refit with that month added. config.yaml (`retraining`) sets the training window per model: "all"
+(the default, an expanding window: all history since 2019) or a number of years (a rolling window: the oldest
+month drops out). src/models/window_test.py showed 3-year demand and 2-year price windows to be slightly worse
+than all history (reports/window_test.md).
 
 Safety check, per model (fair, because the candidate never saw the month it is judged on):
   1. fit a candidate on the window that ends just before the month,
