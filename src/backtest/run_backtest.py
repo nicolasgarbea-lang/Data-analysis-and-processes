@@ -53,6 +53,7 @@ import argparse
 import bisect
 import datetime as dt
 import os
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, fields, replace
@@ -83,6 +84,10 @@ PRED_FILES = {
 TUNING_FILE = REPORTS / "decision_tuning.csv"
 TOL = 1e-6
 SOC_TOL = 1e-6
+# The live planner swaps load_data and _forecast_index for live tables while it plans (src.live.plan).
+# Anything that runs the engine inside a multi-threaded process (the planning API) holds this lock,
+# so a month replay never reads the live tables by mistake.
+ENGINE_LOCK = threading.RLock()
 
 # ---------------------------------------------------------------------------
 # Strategies
@@ -239,6 +244,15 @@ def _as_date(d) -> dt.date:
     return pd.Timestamp(str(d)).date()
 
 
+# Block columns of the feature table that the engine reads.
+ENGINE_FEATURE_COLS = [
+    "delivery_date", "block", "hours_in_block", "demand_mw", "price_eur_mwh",
+    "demand_lag_7d_same_block", "price_lag_7d_same_block",
+    "demand_mean_same_block_same_weekday_4w", "price_lag_1d_same_block", "actual_eurchf",
+    "is_weekend", "is_holiday",
+]
+
+
 @lru_cache(maxsize=1)
 def load_data() -> dict:
     """Read the feature table (block targets, naive lags) and the hourly actuals once.
@@ -248,16 +262,18 @@ def load_data() -> dict:
     "workday" | "free") and ``price_dev`` (date -> {local hour: hourly price minus its block
     mean}) for the hourly price shape.
     """
-    cols = [
-        "delivery_date", "block", "hours_in_block", "demand_mw", "price_eur_mwh",
-        "demand_lag_7d_same_block", "price_lag_7d_same_block",
-        "demand_mean_same_block_same_weekday_4w", "price_lag_1d_same_block", "actual_eurchf",
-        "is_weekend", "is_holiday",
-    ]
-    feats = pd.read_parquet(ROOT / load_config()["paths"]["features"], columns=cols)
+    feats = pd.read_parquet(ROOT / load_config()["paths"]["features"], columns=ENGINE_FEATURE_COLS)
+    hourly = pd.read_parquet(ROOT / load_config()["paths"]["processed"] / "hourly_actuals.parquet")
+    return engine_data(feats, hourly)
+
+
+def engine_data(feats: pd.DataFrame, hourly: pd.DataFrame) -> dict:
+    """The structure of ``load_data()`` from block rows (``ENGINE_FEATURE_COLS``) and hourly actuals. Also used
+    for the months after the backtest that src.live.replay rebuilds from the live data."""
+    feats = feats[ENGINE_FEATURE_COLS].copy()
     feats["delivery_date"] = _to_date(feats["delivery_date"])
     feats = feats.sort_values(["delivery_date", "block"])
-    hourly = pd.read_parquet(ROOT / load_config()["paths"]["processed"] / "hourly_actuals.parquet")
+    hourly = hourly.copy()
     hourly["delivery_date"] = _to_date(hourly["delivery_date"])
     hourly = hourly.sort_values("timestamp_utc").reset_index(drop=True)
     hourly["price_dev"] = hourly["price_eur_mwh"] - hourly.groupby(["delivery_date", "block"])["price_eur_mwh"].transform("mean")

@@ -23,6 +23,8 @@ Invalid input -> HTTP 422 with ``{"detail": "<readable message>"}``.
 from __future__ import annotations
 
 import datetime as dt
+import os
+import threading
 from contextlib import asynccontextmanager
 from functools import lru_cache
 
@@ -33,6 +35,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.backtest import run_backtest as rb
 from src.export import export_web as ex
 
 
@@ -72,6 +75,7 @@ class MonthRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     battery: BatterySettings
+    month: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")  # "YYYY-MM"; None = the test month
 
 
 @asynccontextmanager
@@ -80,7 +84,30 @@ async def _lifespan(app):
     days = sorted(_plan_dates())
     if days:
         plan_for(days[-1], ex.default_battery_settings())
+    # Warm the month cache for today's battery in the background: the investment page compares every
+    # new battery against it, so later clicks only need to run the new battery.
+    if not os.environ.get("PYTEST_CURRENT_TEST"):  # keep the test suite fast
+        threading.Thread(target=_warm_months, daemon=True).start()
     yield
+
+
+def _update_replay(tables: dict | None = None) -> None:
+    """Add months that are over to the investment replay (best effort: the newest download decides)."""
+    try:
+        if ex.update_replay_months(tables)["rebuilt"]:
+            _month_cached.cache_clear()
+    except Exception:  # noqa: BLE001 - the replay keeps the months it has
+        pass
+
+
+def _warm_months() -> None:
+    _update_replay()
+    key = _key(ex.default_battery_settings())
+    for m in reversed(ex.replay_months()):
+        try:
+            _month_cached(key, m)
+        except Exception:  # noqa: BLE001 - warming is best effort; a real request reports the error
+            pass
 
 
 app = FastAPI(title="Limmat Energie day-ahead planning API", lifespan=_lifespan)
@@ -135,7 +162,8 @@ def plan_for(date: str, settings: dict) -> dict:
     if date not in _plan_dates():
         days = sorted(_plan_dates())
         raise InputError(f"date: {date} is not a planning day (choose a day from {days[0]} to {days[-1]})")
-    plan = ex.build_day_plan(date, settings, start_level(date, settings), "custom")
+    with rb.ENGINE_LOCK:  # the live planner may be swapping the engine's inputs on another thread
+        plan = ex.build_day_plan(date, settings, start_level(date, settings), "custom")
     return ex.strip_raw(plan)
 
 
@@ -143,11 +171,15 @@ def _key(settings: dict) -> tuple:
     return tuple(sorted((k, float(v)) for k, v in settings.items()))
 
 
-@lru_cache(maxsize=32)
-def _month_cached(key: tuple) -> dict:
+@lru_cache(maxsize=64)
+def _month_cached(key: tuple, month: str | None = None) -> dict:
     s = dict(key)
     s["allow_sell"] = bool(s["allow_sell"])
-    return ex.month_result(s)
+    try:
+        with rb.ENGINE_LOCK:  # see plan_for
+            return ex.month_result(s, month)
+    except ValueError as err:
+        raise InputError(str(err)) from err
 
 
 @app.get("/api/health")
@@ -162,7 +194,14 @@ def plan(req: PlanRequest) -> JSONResponse:
 
 @app.post("/api/month")
 def month(req: MonthRequest) -> JSONResponse:
-    return JSONResponse(_month_cached(_key(req.battery.settings())))
+    return JSONResponse(_month_cached(_key(req.battery.settings()), req.month))
+
+
+@app.get("/api/months")
+def months() -> dict:
+    """Months a battery can be replayed on (out-of-sample forecasts exist), oldest first; grows by one month
+    when a finished month's data is complete."""
+    return {"months": ex.replay_months()}
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +270,8 @@ def live_status() -> JSONResponse:
 @app.post("/api/live/refresh")
 def live_refresh(req: LiveRefreshRequest | None = None) -> JSONResponse:
     from src.live import refresh as lr
-    _, status = lr.refresh_tables(force=bool(req and req.force))
+    tables, status = lr.refresh_tables(force=bool(req and req.force))
+    _update_replay(tables)
     _auto_retrain()
     return JSONResponse(_live_status(status, _fetched_at(status)))
 

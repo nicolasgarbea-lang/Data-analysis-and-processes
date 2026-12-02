@@ -232,6 +232,7 @@ export interface MonthResult {
   battery_value_chf: number;
   ceiling_battery_value_chf: number;
   cycles: number;
+  month: string; // "YYYY-MM"
 }
 
 // "Plan live" tab (api/server.py, /api/live/*): tomorrow planned from data known today.
