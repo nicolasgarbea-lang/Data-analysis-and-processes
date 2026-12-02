@@ -213,15 +213,27 @@ ORACLE_DECISION = DecisionParams(plan_resolution="block", use_limit=False, min_s
 
 @dataclass(frozen=True)
 class ImbalanceParams:
-    """Imbalance prices relative to the actual day-ahead price p of the hour.
+    """Imbalance pricing rule used in settlement.
 
-    Shortage (city used more than we had): we pay ``p + (shortage_factor - 1) * |p|`` per MWh.
-    Surplus (we had more than the city used): we receive ``p - (1 - surplus_factor) * |p|``.
-    With |p| the penalty hurts also when p is negative.
+    * ``mode == "fixed"`` (default): fixed percentage penalty relative to the actual
+      day-ahead price p of the hour. Shortage costs ``p + (shortage_factor - 1) * |p|``
+      per MWh; surplus receives ``p - (1 - surplus_factor) * |p|`` per MWh.
+      With |p| the penalty hurts also when p is negative.
+    * ``mode == "real_single"``: Swissgrid's 2026 single-price system (BG-AEP), where
+      both shortage and surplus settle at the published real imbalance price ``p_imb``.
+    * ``mode == "real_two_price_envelope"``: adverse-only benchmark using real Swissgrid
+      prices (shortage pays ``max(p, p_imb)``, surplus receives ``min(p, p_imb)``).
     """
 
     shortage_factor: float = 1.2
     surplus_factor: float = 0.8
+    mode: str = "fixed"
+
+    def __post_init__(self):
+        if self.mode not in ("fixed", "real_single", "real_two_price_envelope"):
+            raise ValueError(
+                f"imbalance mode must be 'fixed', 'real_single' or 'real_two_price_envelope', not {self.mode!r}"
+            )
 
     @classmethod
     def from_config(cls, **overrides) -> "ImbalanceParams":
@@ -231,6 +243,20 @@ class ImbalanceParams:
             surplus_factor=float(c.get("surplus_price_factor", 0.8)),
         )
         return replace(base, **overrides)
+
+
+@lru_cache(maxsize=1)
+def load_imbalance_prices() -> pd.Series:
+    """Published Swissgrid 2026 hourly imbalance prices (EUR/MWh), indexed by UTC timestamp."""
+    p = ROOT / load_config()["paths"]["processed"] / "imbalance_ch_hourly.parquet"
+    if not p.exists():
+        raise FileNotFoundError(
+            f"Real Swissgrid imbalance prices not found at {p}. "
+            "Run `.venv/bin/python -m src.data.load_imbalance_ch` first."
+        )
+    df = pd.read_parquet(p, columns=["timestamp_utc", "imbalance_price_eur_mwh"])
+    ts = pd.to_datetime(df["timestamp_utc"], utc=True)
+    return pd.Series(df["imbalance_price_eur_mwh"].to_numpy(float), index=ts, name="imbalance_price_eur_mwh")
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +530,7 @@ def settle_hours(
     battery: BatteryParams,
     soc_start_mwh: float,
     imbalance: ImbalanceParams | None = None,
+    real_imbalance_price_eur_mwh=None,
 ) -> tuple[pd.DataFrame, float]:
     """Settle one day hour by hour with the actual prices and demand.
 
@@ -580,10 +607,24 @@ def settle_hours(
     assert np.allclose(lhs, rhs, atol=1e-6), "energy conservation violated"
 
     da_cost = (q + cleared) * p
-    short_price = p + (imb.shortage_factor - 1.0) * np.abs(p)
-    surplus_price = p - (1.0 - imb.surplus_factor) * np.abs(p)
+    if imb.mode == "fixed":
+        short_price = p + (imb.shortage_factor - 1.0) * np.abs(p)
+        surplus_price = p - (1.0 - imb.surplus_factor) * np.abs(p)
+    else:
+        if real_imbalance_price_eur_mwh is None:
+            raise ValueError(f"imbalance mode {imb.mode!r} requires real_imbalance_price_eur_mwh")
+        p_imb = pd.to_numeric(pd.Series(np.asarray(real_imbalance_price_eur_mwh).ravel()), errors="coerce").to_numpy(float)
+        if len(p_imb) != n or not np.isfinite(p_imb).all():
+            raise ValueError(f"real_imbalance_price_eur_mwh: missing or non-finite values for {n} hours")
+        if imb.mode == "real_single":
+            short_price = p_imb
+            surplus_price = p_imb
+        else:  # real_two_price_envelope
+            short_price = np.maximum(p, p_imb)
+            surplus_price = np.minimum(p, p_imb)
     imb_cost = shortage * short_price - surplus * surplus_price
-    penalty = shortage * (imb.shortage_factor - 1.0) * np.abs(p) + surplus * (1.0 - imb.surplus_factor) * np.abs(p)
+    # Extra cost vs buying/selling the imbalance at the actual day-ahead price p
+    penalty = shortage * (short_price - p) + surplus * (p - surplus_price)
     wear = battery.wear_cost_eur_per_mwh * dis
     total = da_cost + imb_cost + wear
 
@@ -906,8 +947,17 @@ def plan_day(
         return result
 
     # --- settle with actuals ---
+    imb_eff = imbalance or ImbalanceParams.from_config()
+    real_imb = None
+    if imb_eff.mode != "fixed":
+        imb_series = load_imbalance_prices()
+        ts = pd.to_datetime(hrs["timestamp_utc"], utc=True)
+        real_imb = ts.map(imb_series).to_numpy(float)
+        if not np.isfinite(real_imb).all():
+            raise ValueError(f"{d}: real Swissgrid imbalance prices missing for some hours")
     st, soc_end = settle_hours(hp, hrs["demand_mw"].to_numpy(float), hrs["price_eur_mwh"].to_numpy(float),
-                               hrs["eurchf"].to_numpy(float), battery, soc0, imbalance)
+                               hrs["eurchf"].to_numpy(float), battery, soc0, imb_eff,
+                               real_imbalance_price_eur_mwh=real_imb)
     if not spec["battery"]:
         assert st["charged_mwh"].abs().sum() == 0 and st["discharged_mwh"].abs().sum() == 0
     st.insert(0, "strategy", name)

@@ -174,6 +174,36 @@ export interface Backtest {
     naive: { mae_eur_mwh: number; lost_chf: number };
   };
   imbalance: { shortage_factor: number; surplus_factor: number; total_saving_chf: number; demand_part_chf: number; battery_part_chf: number }[];
+  imbalance_shortage?: {
+    shortage_factor: number;
+    surplus_factor: number;
+    shortage_pct: number;
+    total_saving_chf: number;
+    demand_part_chf: number;
+    battery_part_chf: number;
+    baseline_penalty_chf: number;
+    ml_penalty_chf: number;
+  }[];
+  imbalance_real?: {
+    scenarios: {
+      mode: string;
+      label: string;
+      total_saving_chf: number;
+      demand_part_chf: number;
+      battery_part_chf: number;
+      baseline_penalty_chf: number;
+      ml_penalty_chf: number;
+    }[];
+    stats: {
+      period: string;
+      hours: number;
+      share_grid_short_pct: number;
+      short_premium_median_pct: number;
+      short_premium_mean_pct: number;
+      short_premium_p75_pct: number;
+      short_premium_p90_pct: number;
+    }[];
+  };
 }
 
 export interface LadderRow {

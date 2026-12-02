@@ -255,11 +255,49 @@ class ImbRow(M):
     battery_part_chf: Num
 
 
+class ImbShortageRow(M):
+    shortage_factor: Num
+    surplus_factor: Num
+    shortage_pct: Num
+    total_saving_chf: Num
+    demand_part_chf: Num
+    battery_part_chf: Num
+    baseline_penalty_chf: Num
+    ml_penalty_chf: Num
+
+
+class ImbRealScenario(M):
+    mode: str
+    label: str
+    total_saving_chf: Num
+    demand_part_chf: Num
+    battery_part_chf: Num
+    baseline_penalty_chf: Num
+    ml_penalty_chf: Num
+
+
+class ImbRealStat(M):
+    period: str
+    hours: int
+    share_grid_short_pct: Num
+    short_premium_median_pct: Num
+    short_premium_mean_pct: Num
+    short_premium_p75_pct: Num
+    short_premium_p90_pct: Num
+
+
+class ImbReal(M):
+    scenarios: list[ImbRealScenario]
+    stats: list[ImbRealStat]
+
+
 class Backtest(M):
     splits: list[BacktestSplit]
     battery_size: list[SizeRow]
     price_error: PriceError
     imbalance: list[ImbRow]
+    imbalance_shortage: list[ImbShortageRow] | None = None
+    imbalance_real: ImbReal | None = None
 
 
 class LadderRow(M):
@@ -508,7 +546,9 @@ def test_backtest(out):
     ref = next(r for r in b.imbalance if r.shortage_factor == 1.2 and r.surplus_factor == 0.8)
     assert abs(ref.total_saving_chf - t.decomposition.total_saving_chf) < 1.0
     assert abs(ref.battery_part_chf - t.decomposition.battery_part_chf) < 1.0
-    assert len(b.imbalance) == 3
+    assert len(b.imbalance) == 6
+    assert b.imbalance_shortage is not None and len(b.imbalance_shortage) == 6
+    assert b.imbalance_real is not None and len(b.imbalance_real.scenarios) == 2
 
 
 def test_models(out):

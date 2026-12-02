@@ -89,9 +89,9 @@ accurate forecast possible.
 
 ## 7. What this project assumes instead
 
-The real Swissgrid imbalance prices were not collected for this project. The backtest uses a fixed rule instead
-(`config.yaml`, section `imbalance`, factors 1.2 and 0.8; see also `docs/assumptions.md`), with p = the actual auction
-price of the hour:
+The main backtest uses a simple fixed rule (`config.yaml`, section `imbalance`, factors 1.2 and 0.8; see also
+`docs/assumptions.md`), with p = the actual auction price of the hour, and we additionally benchmark against the
+real Swissgrid 2026 imbalance prices (`data/processed/imbalance_ch_hourly.parquet`) in the sensitivity analysis:
 
 | | Real Swissgrid (since 2026) | This project |
 |---|---|---|
@@ -101,18 +101,42 @@ price of the hour:
 | Long | receives the same price, can be a gain | receives p − 0.2·\|p\|, always a loss |
 | A miss that helps the country | can earn money | never earns |
 
-The project's rule works like the **old two-price system**: every miss costs a fixed, moderate penalty. The |p| keeps it
-a penalty when prices are negative. The 20 % is a round assumption, not taken from Swissgrid; that is why the report
-also tests 10 % and 50 %.
+The project's main backtest rule works like the **old two-price system**: every miss costs a fixed, moderate penalty.
+The |p| keeps it a penalty when prices are negative. The 20 % is a round assumption; to test how sensitive the
+results are, we run both a **10 %–60 % shortage penalty sweep** and a **settlement with real Swissgrid 2026
+imbalance prices (`BG-AEP`)** (`src/data/load_imbalance_ch.py`, `reports/backtest_imbalance_sensitivity.csv`).
 
-**Why it matters.** Avoided imbalance penalty explains about 80 % of the simulated October saving (CHF 181,033 of
-CHF 226,499). With ±10 % instead of ±20 %, the whole October saving would be CHF 135,998. Under the real rule, the cost of
-a miss depends on the country's direction: on a surprise cold day everyone is short at the same time, the price spikes,
-and being short too costs far more than 20 %; on other days a miss can even pay. A better forecast still means smaller
-misses and less exposure, but the exact francs in the report are a simulation.
+### What real Swissgrid 2026 data shows (Jan–Oct 2026)
 
-**Next step to make it real:** download Swissgrid's published quarter-hour imbalance prices and settle the backtest
-with them.
+Downloading Swissgrid's official 15-minute `BG-AEP` prices (7,296 hours, Jan–Oct 2026; 745 hours in October 2026)
+and comparing them against the Swiss day-ahead price shows that **30 %–60 % shortage premiums are realistic**:
+
+- **October 2026 (test month):** when the Swiss grid is short (55 % of hours), the real imbalance price sits
+  **median +31 %**, **mean +37 %**, **p75 +45 %**, and **p90 +64 %** above the day-ahead price.
+- **Jan–Oct 2026 (10 months):** when the grid is short (54 % of hours), the shortage premium is
+  **median +39 %**, **mean +68 %**, **p75 +66 %**, and **p90 +128 %**.
+
+### Impact on October 2026 savings (`reports/backtest_imbalance_sensitivity.csv`)
+
+| Scenario | Total saving | From demand forecast | From battery | Baseline penalty | ML penalty |
+|---|---:|---:|---:|---:|---:|
+| Shortage +10 % (surplus −20 %) | CHF 142,417 | CHF 96,872 | CHF 45,545 | CHF 201,481 | CHF 104,609 |
+| Shortage +20 % (default, ±20 %) | CHF 226,499 | CHF 181,033 | CHF 45,466 | CHF 314,816 | CHF 133,782 |
+| Shortage +30 % (surplus −20 %) | CHF 310,581 | CHF 265,195 | CHF 45,387 | CHF 428,150 | CHF 162,955 |
+| Shortage +60 % (surplus −20 %) | CHF 562,828 | CHF 517,679 | CHF 45,149 | CHF 768,154 | CHF 250,475 |
+| Symmetric ±30 % (1.3 / 0.7) | CHF 317,001 | CHF 271,550 | CHF 45,451 | CHF 472,224 | CHF 200,673 |
+| Symmetric ±60 % (1.6 / 0.4) | CHF 588,506 | CHF 543,100 | CHF 45,405 | CHF 944,447 | CHF 401,347 |
+| **Real Swissgrid 2026 (single-price BG-AEP)** | **CHF 171,348** | **CHF 125,845** | **CHF 45,503** | **CHF 160,034** | **CHF 34,189** |
+| Real Swissgrid 2026 (adverse two-price envelope) | CHF 259,121 | CHF 213,564 | CHF 45,557 | CHF 350,308 | CHF 136,744 |
+
+**Key takeaway:**
+- Every +10 percentage points of shortage penalty adds **CHF 84,162/month** to the demand-forecast saving while
+  leaving the battery arbitrage value virtually unchanged (~CHF 45k).
+- Under **real Swissgrid 2026 single-price settlement**, the ML demand forecast cuts real imbalance costs by **79 %**
+  (from CHF 160,034 to CHF 34,189), saving **CHF 171,348** in October. The net real-data saving sits between the
+  fixed ±10 % and ±20 % assumptions — even though real shortage spikes reach +30 % to +60 %+ — because under the
+  2026 single-price system, misses that run opposite to the national grid offset part of the adverse hours. Under
+  the pre-2026 adverse-only two-price envelope on the exact same Swissgrid prices, the saving rises to **CHF 259,121**.
 
 ## 8. Words used
 
