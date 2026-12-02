@@ -150,6 +150,19 @@ def current_model(target: str):
     return joblib.load(ROOT / load_config()["paths"]["models"] / f"{target}_best.joblib")
 
 
+def model_before(target: str, month: str):
+    """(model, version) in use while `month` ("YYYY-MM") was forecast: the newest accepted update trained on data
+    up to an EARLIER month, else the shipped model. The battery replay of finished months (src.live.replay) uses it
+    so a month is never forecast by a model that has seen it."""
+    if month <= settings()["base_month"]:
+        raise ValueError(f"{month}: the shipped models were trained on it; it cannot be replayed out of sample")
+    versions = sorted(p.name for p in LIVE_MODELS.glob("????-??")
+                      if p.name < month and (p / f"{target}_best.joblib").exists())
+    if versions:
+        return joblib.load(LIVE_MODELS / versions[-1] / f"{target}_best.joblib"), versions[-1]
+    return joblib.load(ROOT / load_config()["paths"]["models"] / f"{target}_best.joblib"), "shipped"
+
+
 def current_params(target: str) -> dict:
     info = read_state().get("models", {}).get(target)
     if info:

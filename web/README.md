@@ -46,8 +46,10 @@ Both tabs need the planning service (`api/server.py`). If it is not running, the
   tomorrow's demand and price forecast, download the bids as CSV, and see past results. Calls `/api/live/status`,
   `/api/live/refresh`, `/api/live/plan`, `/api/live/log` and `/api/live/models`.
 - **Battery investment** (`src/routes/Invest.tsx`): what a new battery would save, the investment, break-even and
-  net gain, replayed on any month from October 2025 (or the last 12 months). Below it, replay one past day: forecast
-  against what really happened. Calls `POST /api/month` (with `month`), `GET /api/months` and `POST /api/plan`.
+  net gain, replayed on every finished month from October 2025 (yearly saving = average month × 12). Months after
+  October 2026 are added once they are over and their data is in (`src/live/replay.py`, run after each data
+  download and at start-up). Below it, replay one past day: forecast against what really happened. Calls
+  `POST /api/month` (with `month`), `GET /api/months` and `POST /api/plan`.
 
 The method, the models, the results and the limits are in one standalone page, `public/how_it_works.html`
 (linked from the top bar). Rebuild it after a new export with `python web/scripts/build_how_it_works.py`.

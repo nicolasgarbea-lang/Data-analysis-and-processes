@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
 from contextlib import contextmanager
 from functools import lru_cache
 
@@ -43,6 +44,7 @@ TZ = "Europe/Zurich"
 LIVE_DIR = ROOT / "data" / "live"
 LOG_DIR = LIVE_DIR / "log"
 HISTORY_DAYS = 60          # hourly history handed to the planner (price shape, demand shape)
+_HOURLY_LOCK = threading.Lock()
 BATTERY_FIELDS = ["power_mw", "capacity_mwh", "soc_min_frac", "soc_max_frac", "soc_start_frac",
                   "round_trip_efficiency", "max_cycles_per_day", "wear_cost_eur_per_mwh"]
 
@@ -180,8 +182,9 @@ def build_rows(tables: dict, delivery: dt.date) -> pd.DataFrame:
     return rows.sort_values("block").reset_index(drop=True)
 
 
-def forecast(rows: pd.DataFrame, demand_scale_pct: float = 0.0) -> pd.DataFrame:
-    m = load_models()
+def forecast(rows: pd.DataFrame, demand_scale_pct: float = 0.0, models: dict | None = None) -> pd.DataFrame:
+    """Block forecasts in the columns of ``run_backtest.load_forecasts`` (models: default the ones in use)."""
+    m = models or load_models()
     k = 1.0 + float(demand_scale_pct or 0.0) / 100.0
     out = pd.DataFrame({"delivery_date": rows["delivery_date"].dt.date, "block": rows["block"]})
     out["demand_ml_mw"] = m["demand"].predict(rows) * k
@@ -202,12 +205,13 @@ def forecast(rows: pd.DataFrame, demand_scale_pct: float = 0.0) -> pd.DataFrame:
 
 def hourly_frame(tables: dict, first: dt.date, last: dt.date) -> pd.DataFrame:
     """Hourly demand / price / EUR-CHF rows for local days first..last (NaN where unknown)."""
-    old = (bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY)
-    try:
-        bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY = pd.Timestamp(str(first)), pd.Timestamp(str(last))
-        return bf.build_hourly_actuals(tables)
-    finally:
-        bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY = old
+    with _HOURLY_LOCK:  # the date range is passed through module globals; one caller at a time
+        old = (bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY)
+        try:
+            bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY = pd.Timestamp(str(first)), pd.Timestamp(str(last))
+            return bf.build_hourly_actuals(tables)
+        finally:
+            bf.ACTUALS_FIRST_DAY, bf.LAST_DELIVERY = old
 
 
 def planner_data(tables: dict, rows: pd.DataFrame, delivery: dt.date) -> dict:

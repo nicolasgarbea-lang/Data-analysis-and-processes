@@ -91,7 +91,17 @@ async def _lifespan(app):
     yield
 
 
+def _update_replay(tables: dict | None = None) -> None:
+    """Add months that are over to the investment replay (best effort: the newest download decides)."""
+    try:
+        if ex.update_replay_months(tables)["rebuilt"]:
+            _month_cached.cache_clear()
+    except Exception:  # noqa: BLE001 - the replay keeps the months it has
+        pass
+
+
 def _warm_months() -> None:
+    _update_replay()
     key = _key(ex.default_battery_settings())
     for m in reversed(ex.replay_months()):
         try:
@@ -189,7 +199,8 @@ def month(req: MonthRequest) -> JSONResponse:
 
 @app.get("/api/months")
 def months() -> dict:
-    """Months a battery can be replayed on (out-of-sample forecasts exist), oldest first."""
+    """Months a battery can be replayed on (out-of-sample forecasts exist), oldest first; grows by one month
+    when a finished month's data is complete."""
     return {"months": ex.replay_months()}
 
 
@@ -259,7 +270,8 @@ def live_status() -> JSONResponse:
 @app.post("/api/live/refresh")
 def live_refresh(req: LiveRefreshRequest | None = None) -> JSONResponse:
     from src.live import refresh as lr
-    _, status = lr.refresh_tables(force=bool(req and req.force))
+    tables, status = lr.refresh_tables(force=bool(req and req.force))
+    _update_replay(tables)
     _auto_retrain()
     return JSONResponse(_live_status(status, _fetched_at(status)))
 

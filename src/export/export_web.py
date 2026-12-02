@@ -38,6 +38,7 @@ import json
 import math
 import re
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, fields
 from functools import lru_cache
 from pathlib import Path
@@ -47,6 +48,7 @@ import pandas as pd
 
 from src.backtest import run_backtest as rb
 from src.config import ROOT, load_config
+from src.live import replay as live_replay
 from src.optimisation.battery_lp import BatteryParams
 
 REPORTS = ROOT / "reports"
@@ -498,9 +500,19 @@ def export_days() -> dict[str, dict]:
 # whole month re-run (live API)
 # ---------------------------------------------------------------------------
 def replay_months() -> list[str]:
-    """Months ("YYYY-MM") that have out-of-sample forecasts: the rolling period through the test month."""
+    """Months ("YYYY-MM") with out-of-sample forecasts, oldest first: the rolling period through the test month,
+    then every finished month after it that src.live.replay stored from the live data (one more each month)."""
     p = periods()
-    return [str(m) for m in pd.period_range(p["rolling_start"], p["test_end"], freq="M")]
+    base = [str(m) for m in pd.period_range(p["rolling_start"], p["test_end"], freq="M")]
+    return base + [m for m in live_replay.stored_months() if m > base[-1]]
+
+
+def update_replay_months(tables: dict | None = None) -> dict:
+    """Store months that are over (src.live.replay.update) and forget cached results of rebuilt ones."""
+    out = live_replay.update(tables)
+    if out["rebuilt"]:
+        _month_no_battery.cache_clear()
+    return out
 
 
 def _month_dates(month: str | None) -> list:
@@ -524,7 +536,14 @@ def month_result(battery: dict, month: str | None = None) -> dict:
     """MonthResult: one month (default the test month) with the baseline, ML without battery, the product and
     the hourly ceiling for the given battery (plus the perfect-demand no-battery run that the ceiling's battery
     value needs). Inventory-adjusted like the backtest. Months before September 2026 were used to tune the
-    decision rules, so they are replays, not out-of-sample tests of the rules."""
+    decision rules, so they are replays, not out-of-sample tests of the rules. Months after the test month are
+    rebuilt from the live data (src.live.replay)."""
+    stored = month is not None and month in live_replay.stored_months()
+    with live_replay.context() if stored else nullcontext():
+        return _month_result(battery, month)
+
+
+def _month_result(battery: dict, month: str | None) -> dict:
     dates = _month_dates(month)
     bat = battery_params(battery)
     sell = bool(battery.get("allow_sell", False))

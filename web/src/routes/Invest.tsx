@@ -13,7 +13,6 @@ import { chf, dec1, int } from "../lib/format";
 const route = getRouteApi("/battery");
 
 type Compare = "add" | "none";
-const LAST12 = "last12";
 
 const monthLabel = (key: string, style: "long" | "short" = "long") =>
   new Date(`${key}-01T00:00:00`).toLocaleDateString("en-GB", { month: style, year: style === "long" ? "numeric" : "2-digit" });
@@ -50,7 +49,6 @@ export function Invest() {
     if (meta.data && !park) setPark(parkFrom(meta.data.battery));
   }, [meta.data, park]);
   const [compare, setCompare] = useState<Compare>("add");
-  const [period, setPeriod] = useState<string>(LAST12);
   const [costKwh, setCostKwh] = useState(300);
   const [life, setLife] = useState(15);
   const [upkeep, setUpkeep] = useState(1.5);
@@ -60,7 +58,7 @@ export function Invest() {
   const today = meta.data?.battery;
   const added = park ? parkSettings(park) : null;
   const candidate = today && added ? (compare === "add" ? combined(today, added) : added) : null;
-  const periodMonths = period === LAST12 ? allMonths.slice(-12) : [period];
+  const periodMonths = allMonths; // every finished month with honest forecasts; grows by one each month
 
   const results = useQueries({
     queries: (run ? run.months.flatMap((m) => [run.candidate, ...(run.reference ? [run.reference] : [])].map((b) => ({ m, b }))) : []).map(({ m, b }) => ({
@@ -91,7 +89,7 @@ export function Invest() {
 
   return (
     <>
-      <PageHead title="Battery investment" subtitle="Replay a new battery on past months to see what it saves and when it pays back." />
+      <PageHead title="Battery investment" subtitle="Replay a new battery on every finished month to see what it saves and when it pays back." />
 
       <div className="layout">
         <aside className="panel settings">
@@ -126,17 +124,17 @@ export function Invest() {
           </div>
 
           <h2>Period</h2>
-          <label className="field">
-            <span className="sr-only">Period</span>
-            <select value={period} onChange={(e) => setPeriod(e.target.value)} disabled={!allMonths.length}>
-              <option value={LAST12}>Last 12 months{allMonths.length >= 12 ? ` (${monthLabel(allMonths[allMonths.length - 12], "short")} – ${monthLabel(allMonths[allMonths.length - 1], "short")})` : ""}</option>
-              {[...allMonths].reverse().map((m) => (
-                <option key={m} value={m}>
-                  {monthLabel(m)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {allMonths.length > 0 && (
+            <p className="period-line">
+              <span>
+                <b>
+                  {monthLabel(allMonths[0], "short")} – {monthLabel(allMonths[allMonths.length - 1], "short")}
+                </b>{" "}
+                · {allMonths.length} months
+              </span>
+              <span className="muted">A month is added once it is over and its data is in.</span>
+            </p>
+          )}
 
           <div className="settings-actions">
             <button type="button" className="btn primary" onClick={calculate} disabled={!allMonths.length || (!!run && !ready && !failed)}>
@@ -168,7 +166,7 @@ export function Invest() {
             <div className="stack" style={{ opacity: stale ? 0.55 : 1 }}>
               <Kpis
                 items={[
-                  { label: "Extra saving per year", value: chf(yearly), sub: run!.months.length === 12 ? "12 months replayed" : `${monthLabel(run!.months[0])} × 12`, tone: yearly >= 0 ? "good" : "bad" },
+                  { label: "Extra saving per year", value: chf(yearly), sub: `average of ${run!.months.length} months × 12`, tone: yearly >= 0 ? "good" : "bad" },
                   { label: "Investment", value: chf(investment), sub: `${int(added.capacity_mwh)} MWh × CHF ${int(costKwh)}/kWh` },
                   { label: "Break-even", value: payback == null ? "Never" : `${dec1(payback)} years`, tone: payback != null && payback <= life ? "good" : "bad", sub: `lifetime ${life} years` },
                   { label: `Net gain over ${life} years`, value: chf(lifetime), tone: lifetime >= 0 ? "good" : "bad" },
@@ -178,25 +176,15 @@ export function Invest() {
                 <Panel title="Cash over the battery’s life">
                   <CashChart investment={investment} net={net} life={life} />
                 </Panel>
-                <Panel title={run!.months.length > 1 ? "Extra saving per month" : "This month"}>
-                  {run!.months.length > 1 ? (
-                    <StackedColumns
-                      labels={perMonth.map((m) => monthLabel(m.month, "short"))}
-                      parts={[{ key: "extra", name: "Extra saving", color: "var(--saving)", values: perMonth.map((m) => m.extra) }]}
-                      yFormat={kchf}
-                      xTickEvery={2}
-                      height={240}
-                      ariaLabel="Extra saving of the new battery, month by month"
-                    />
-                  ) : (
-                    <Kpis
-                      items={[
-                        { label: "Extra saving", value: chf(periodSaving), tone: "good" },
-                        { label: "Battery cycles", value: dec1(perMonth[0]?.cycles) },
-                        { label: "Of the best possible", value: perMonth[0] ? `${int(perMonth[0].captured)} %` : "–" },
-                      ]}
-                    />
-                  )}
+                <Panel title="Extra saving per month">
+                  <StackedColumns
+                    labels={perMonth.map((m) => monthLabel(m.month, "short"))}
+                    parts={[{ key: "extra", name: "Extra saving", color: "var(--saving)", values: perMonth.map((m) => m.extra) }]}
+                    yFormat={kchf}
+                    xTickEvery={perMonth.length > 18 ? 3 : 2}
+                    height={240}
+                    ariaLabel="Extra saving of the new battery, month by month"
+                  />
                 </Panel>
               </div>
               {stale && <p className="warn-line">Settings changed. Press Calculate to update.</p>}
@@ -217,12 +205,7 @@ function monthRows(run: Run | null, data: (MonthResult | undefined)[]) {
   return run.months.map((month, i) => {
     const cand = data[i * per]!;
     const ref = run.reference ? data[i * per + 1]!.battery_value_chf : 0;
-    return {
-      month,
-      extra: cand.battery_value_chf - ref,
-      cycles: cand.cycles,
-      captured: cand.ceiling_battery_value_chf ? (100 * cand.battery_value_chf) / cand.ceiling_battery_value_chf : 0,
-    };
+    return { month, extra: cand.battery_value_chf - ref };
   });
 }
 

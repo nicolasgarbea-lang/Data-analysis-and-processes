@@ -330,6 +330,16 @@ output {
   border-top: 1px solid var(--rule-soft);
 }
 
+.period-line {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.period-line .muted {
+  font-size: 12px;
+}
+
 .settings-actions {
   display: flex;
   gap: 8px;
