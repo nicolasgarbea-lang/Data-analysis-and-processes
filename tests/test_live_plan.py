@@ -96,3 +96,19 @@ def test_api_rejects_bad_battery():
     with TestClient(app) as c:
         r = c.post("/api/live/plan", json={"battery": bad})
     assert r.status_code == 422 and "power_mw" in r.json()["detail"]
+
+
+def test_live_context_blocks_other_engine_runs():
+    """While the live planner points the engine at live tables, no other thread may run the engine
+    (a month replay on another API thread once read the live tables and lost its baseline days)."""
+    import threading
+    from src.live import plan as lp
+    got = []
+    fc = pd.DataFrame(columns=["delivery_date", "block"])
+    with lp.live_context({}, fc):
+        t = threading.Thread(target=lambda: got.append(rb.ENGINE_LOCK.acquire(timeout=0.2)))
+        t.start()
+        t.join()
+    assert got == [False]
+    assert rb.ENGINE_LOCK.acquire(timeout=0.2)  # released afterwards
+    rb.ENGINE_LOCK.release()

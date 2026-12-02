@@ -1,7 +1,7 @@
 # Web app
 
-The app that shows the day-ahead plan: what to buy tomorrow, what the battery does, what a month of it saved, and
-what drives the forecasts. Built with [Bun](https://bun.sh), React and TanStack (Router, Query, Table). Charts are
+The tool a Limmat Energie employee uses every morning: tomorrow's forecast and bids, and what a new battery would
+be worth. Built with [Bun](https://bun.sh), React and TanStack (Router, Query, Table). Charts are
 plain SVG with d3 scales.
 
 ## Run it
@@ -38,12 +38,19 @@ npm run dev    # the web app, open http://localhost:5173
 .venv/bin/python -m uvicorn api.server:app --port 8000       # macOS / Linux
 ```
 
-## What needs the planning service
+## The two tabs
 
-Three pages (Tomorrow, Results, How it works) read only the exported JSON files and work without Python. "Plan
-live" plans tomorrow from today's data (`/api/live/status`, `/api/live/refresh`, `/api/live/plan`, `/api/live/log`)
-and needs the service. The "Try a battery" page changes the battery and plans again, which needs the optimiser: it calls `api/server.py`
-(`POST /api/plan`, `POST /api/month`). If the service is not running the page says so and shows the command.
+Both tabs need the planning service (`api/server.py`). If it is not running, the app says so and shows the command.
+
+- **Predict tomorrow** (`src/routes/Predict.tsx`): reload today's data, set the battery and optional adjustments, see
+  tomorrow's demand and price forecast, download the bids as CSV, and see past results. Calls `/api/live/status`,
+  `/api/live/refresh`, `/api/live/plan`, `/api/live/log` and `/api/live/models`.
+- **Battery investment** (`src/routes/Invest.tsx`): what a new battery would save, the investment, break-even and
+  net gain, replayed on any month from October 2025 (or the last 12 months). Below it, replay one past day: forecast
+  against what really happened. Calls `POST /api/month` (with `month`), `GET /api/months` and `POST /api/plan`.
+
+The method, the models, the results and the limits are in one standalone page, `public/how_it_works.html`
+(linked from the top bar). Rebuild it after a new export with `python web/scripts/build_how_it_works.py`.
 
 ## Build a static site
 
@@ -60,12 +67,13 @@ bun run preview    # serve the build on http://localhost:4173
 |---|---|
 | `src/data/types.ts` | the data contract: every JSON shape the Python exporter writes |
 | `src/data/api.ts` | loading the JSON files and calling the planning service (TanStack Query) |
-| `src/main.tsx` | the frame and the five routes (TanStack Router) |
+| `src/main.tsx` | the frame and the two routes (TanStack Router) |
 | `src/routes/` | one file per page |
 | `src/charts/DayRail.tsx` | the day at a glance: decision, price, battery, charge level, demand on one time axis |
 | `src/charts/Charts.tsx` | line, bar, stacked column and heat-map charts |
-| `src/styles.css` | colours, type and layout |
+| `src/ui/Kit.tsx` | panels, key numbers, switches and other small building blocks |
+| `src/styles.css` | colours, type and layout (dark theme) |
 | `public/data/` | exported data (regenerate with `python -m src.export.export_web`) |
 
-Colours mean the same thing everywhere: blue = energy stored, amber = energy used from the battery, plum = price,
-green = demand forecast and money saved, thin dark line = what really happened.
+Colours mean the same thing everywhere: blue = energy stored, amber = energy used from the battery, violet = price,
+mint = demand forecast, green = money saved, thin grey line = what really happened.

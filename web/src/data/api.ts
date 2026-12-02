@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Backtest, BatterySettings, DayPlan, Drivers, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, Method, ModelInfo, ModelsOverview, MonthResult } from "./types";
+import type { BatterySettings, DayPlan, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, ModelsOverview, MonthResult } from "./types";
 
 const DATA = `${import.meta.env.BASE_URL}data`;
 
@@ -30,11 +30,6 @@ const forever = { staleTime: Infinity, gcTime: Infinity } as const;
 export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => getJson<Meta>(`${DATA}/meta.json`), ...forever });
 export const useDay = (date: string | undefined) =>
   useQuery({ queryKey: ["day", date], queryFn: () => getJson<DayPlan>(`${DATA}/days/${date}.json`), enabled: !!date, ...forever, placeholderData: (prev) => prev });
-export const useBacktest = () => useQuery({ queryKey: ["backtest"], queryFn: () => getJson<Backtest>(`${DATA}/backtest.json`), ...forever });
-export const useModels = () =>
-  useQuery({ queryKey: ["models"], queryFn: () => getJson<{ demand: ModelInfo; price: ModelInfo }>(`${DATA}/models.json`), ...forever });
-export const useDrivers = () => useQuery({ queryKey: ["drivers"], queryFn: () => getJson<Drivers>(`${DATA}/drivers.json`), ...forever });
-export const useMethod = () => useQuery({ queryKey: ["method"], queryFn: () => getJson<Method>(`${DATA}/method.json`), ...forever });
 
 /** Is the Python planning service running? Checked once, then every 15 s while it is down. */
 export const useApiHealth = () =>
@@ -60,7 +55,11 @@ export const useCustomPlan = (date: string | undefined, battery: BatterySettings
     placeholderData: (prev) => prev,
   });
 
-export const runMonth = (battery: BatterySettings) => postJson<MonthResult>("/api/month", { battery });
+/** Plans and settles one whole month with this battery ("YYYY-MM"; omitted = the test month). */
+export const runMonth = (battery: BatterySettings, month?: string) => postJson<MonthResult>("/api/month", { battery, ...(month ? { month } : {}) });
+/** Months a battery can be replayed on, oldest first. */
+export const useMonths = (enabled: boolean) =>
+  useQuery({ queryKey: ["months"], queryFn: () => getJson<{ months: string[] }>("/api/months"), enabled, retry: false, staleTime: Infinity });
 
 // ---- Plan live: tomorrow from today's data (needs the planning service) ----
 export const getLiveStatus = () => getJson<LiveStatus>("/api/live/status");

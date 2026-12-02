@@ -497,23 +497,38 @@ def export_days() -> dict[str, dict]:
 # ---------------------------------------------------------------------------
 # whole month re-run (live API)
 # ---------------------------------------------------------------------------
-@lru_cache(maxsize=4)
-def _month_no_battery(allow_sell: bool) -> pd.DataFrame:
+def replay_months() -> list[str]:
+    """Months ("YYYY-MM") that have out-of-sample forecasts: the rolling period through the test month."""
     p = periods()
-    dates = rb.dates_between(p["test_start"], p["test_end"])
+    return [str(m) for m in pd.period_range(p["rolling_start"], p["test_end"], freq="M")]
+
+
+def _month_dates(month: str | None) -> list:
+    p = periods()
+    if month is None:
+        return rb.dates_between(p["test_start"], p["test_end"])
+    if month not in replay_months():
+        raise ValueError(f"month: {month} has no forecasts (choose from {replay_months()[0]} to {replay_months()[-1]})")
+    start = pd.Period(month, freq="M")
+    return rb.dates_between(str(start.start_time.date()), str(start.end_time.date()))
+
+
+@lru_cache(maxsize=32)
+def _month_no_battery(allow_sell: bool, month: str | None = None) -> pd.DataFrame:
+    dates = _month_dates(month)
     rows = [rb.run_strategy(dates, s)[0] for s in [BASELINE, NO_BATTERY, rb.PERFECT_NO_BATTERY]]
     return pd.concat(rows, ignore_index=True)
 
 
-def month_result(battery: dict) -> dict:
-    """MonthResult: the test month with the baseline, ML without battery, the product and the hourly
-    ceiling for the given battery (as the earlier Streamlit app's "whole month" button, plus the perfect-demand
-    no-battery run that the ceiling's battery value needs). Inventory-adjusted like the backtest."""
-    p = periods()
-    dates = rb.dates_between(p["test_start"], p["test_end"])
+def month_result(battery: dict, month: str | None = None) -> dict:
+    """MonthResult: one month (default the test month) with the baseline, ML without battery, the product and
+    the hourly ceiling for the given battery (plus the perfect-demand no-battery run that the ceiling's battery
+    value needs). Inventory-adjusted like the backtest. Months before September 2026 were used to tune the
+    decision rules, so they are replays, not out-of-sample tests of the rules."""
+    dates = _month_dates(month)
     bat = battery_params(battery)
     sell = bool(battery.get("allow_sell", False))
-    daily = [_month_no_battery(sell)]
+    daily = [_month_no_battery(sell, month)]
     for s in [PRODUCT, CEILING]:
         daily.append(rb.run_strategy(dates, s, battery=bat, allow_sell=sell)[0])
     daily = pd.concat(daily, ignore_index=True)
@@ -530,6 +545,7 @@ def month_result(battery: dict) -> dict:
         "battery_value_chf": req(prod["battery_value_adj_chf"], chf),
         "ceiling_battery_value_chf": req(ceil["battery_value_adj_chf"], chf),
         "cycles": req(prod["cycles"], frac),
+        "month": month or str(pd.Period(periods()["test_start"], freq="M")),
     }
 
 

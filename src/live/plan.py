@@ -7,7 +7,8 @@ Uses the same code as the backtest:
              ``models/demand_best.joblib`` and ``models/price_best.joblib`` (``ForecastModel``)
 * plan     - ``src.backtest.run_backtest.plan_day(..., settle=False)``, with the tuned decision rules.
   ``plan_day`` reads its inputs through ``run_backtest.load_data`` and ``run_backtest._forecast_index``;
-  ``live_context`` replaces both for the duration of one call (guarded by a lock).
+  ``live_context`` replaces both for the duration of one call, holding ``rb.ENGINE_LOCK`` so no other
+  engine run in the same process sees the live tables.
 
 What-if overrides are applied to the INPUT TABLES before the features are built, so every feature
 that depends on them (day means, derived temperatures, holiday neighbours, gas averages) stays
@@ -27,7 +28,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import threading
 from contextlib import contextmanager
 from functools import lru_cache
 
@@ -43,7 +43,6 @@ TZ = "Europe/Zurich"
 LIVE_DIR = ROOT / "data" / "live"
 LOG_DIR = LIVE_DIR / "log"
 HISTORY_DAYS = 60          # hourly history handed to the planner (price shape, demand shape)
-_LOCK = threading.Lock()
 BATTERY_FIELDS = ["power_mw", "capacity_mwh", "soc_min_frac", "soc_max_frac", "soc_start_frac",
                   "round_trip_efficiency", "max_cycles_per_day", "wear_cost_eur_per_mwh"]
 
@@ -235,7 +234,7 @@ def planner_data(tables: dict, rows: pd.DataFrame, delivery: dt.date) -> dict:
 def live_context(data: dict, fc: pd.DataFrame):
     """Point the backtest planner at live inputs for the duration of the block."""
     idx = {d: g.sort_values("block").reset_index(drop=True) for d, g in fc.groupby("delivery_date")}
-    with _LOCK:
+    with rb.ENGINE_LOCK:
         old = (rb.load_data, rb._forecast_index)
         rb.load_data = lambda: data
         rb._forecast_index = lambda require_ml=False: idx

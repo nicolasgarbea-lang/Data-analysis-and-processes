@@ -53,6 +53,7 @@ import argparse
 import bisect
 import datetime as dt
 import os
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, fields, replace
@@ -83,6 +84,10 @@ PRED_FILES = {
 TUNING_FILE = REPORTS / "decision_tuning.csv"
 TOL = 1e-6
 SOC_TOL = 1e-6
+# The live planner swaps load_data and _forecast_index for live tables while it plans (src.live.plan).
+# Anything that runs the engine inside a multi-threaded process (the planning API) holds this lock,
+# so a month replay never reads the live tables by mistake.
+ENGINE_LOCK = threading.RLock()
 
 # ---------------------------------------------------------------------------
 # Strategies
