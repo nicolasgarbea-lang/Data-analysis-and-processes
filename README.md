@@ -238,6 +238,7 @@ Streamlit; it was replaced by this web app and can still be found in the git his
 | Data checks | `reports/data_checks.md` |
 | Figures | `reports/figures/` |
 | Assumptions, data dictionary, sources | `docs/assumptions.md`, `docs/data_dictionary.md`, `docs/data_sources.md` |
+| How Swissgrid settles imbalances (explainer) | `docs/swiss_grid_imbalance.md` |
 | Independent reviews | `docs/review_log.md`, report Appendix B |
 
 ## Data licences and attribution
