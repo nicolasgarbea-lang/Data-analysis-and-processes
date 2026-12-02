@@ -1,0 +1,10 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+// The planning service (Python, api/server.py) runs on port 8000 during development.
+export default defineConfig({
+  plugins: [react()],
+  base: "./",
+  server: { host: true, port: 5174, strictPort: true, proxy: { "/api": "http://127.0.0.1:8000" } },
+  preview: { host: true, port: 4174, proxy: { "/api": "http://127.0.0.1:8000" } },
+});
