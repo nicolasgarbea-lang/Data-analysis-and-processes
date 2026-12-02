@@ -107,16 +107,14 @@ def build() -> str:
     real_note = ""
     if oct_stat:
         real_note = (
-            f" Real Swissgrid 2026 imbalance prices (BG-AEP) show that when the Swiss grid is short "
+            f" In real Swissgrid 2026 data (BG-AEP), when the Swiss grid is short "
             f"({oct_stat['share_grid_short_pct']:.0f} % of October hours), the shortage premium is "
-            f"median +{oct_stat['short_premium_median_pct']:.0f} %, mean +{oct_stat['short_premium_mean_pct']:.0f} %, "
-            f"and 90th percentile +{oct_stat['short_premium_p90_pct']:.0f} %"
+            f"median +{oct_stat['short_premium_median_pct']:.0f} % and p90 +{oct_stat['short_premium_p90_pct']:.0f} %"
         )
         if yr_stat:
-            real_note += f" (Jan–Oct 2026: median +{yr_stat['short_premium_median_pct']:.0f} %, mean +{yr_stat['short_premium_mean_pct']:.0f} %)"
+            real_note += f" (Jan-Oct 2026 mean +{yr_stat['short_premium_mean_pct']:.0f} %)"
         real_note += (
-            ". Under Swissgrid's 2026 single-price rule, misses that help the grid earn money while misses in the "
-            "same direction as the grid pay those spikes, putting the net real-data saving between the fixed ±10 % and ±20 % assumptions."
+            ". Under Swissgrid's 2026 single-price rule, misses opposite to the national grid offset part of those spikes."
         )
     strategies = [
         [e(s["name"]), e(s["note"]), chf(s["saving_vs_baseline_chf"])] for s in test["strategies"]

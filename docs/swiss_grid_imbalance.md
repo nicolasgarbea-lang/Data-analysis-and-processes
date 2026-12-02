@@ -130,13 +130,10 @@ and comparing them against the Swiss day-ahead price shows that **30 %–60 % sh
 | Real Swissgrid 2026 (adverse two-price envelope) | CHF 259,121 | CHF 213,564 | CHF 45,557 | CHF 350,308 | CHF 136,744 |
 
 **Key takeaway:**
-- Every +10 percentage points of shortage penalty adds **CHF 84,162/month** to the demand-forecast saving while
-  leaving the battery arbitrage value virtually unchanged (~CHF 45k).
-- Under **real Swissgrid 2026 single-price settlement**, the ML demand forecast cuts real imbalance costs by **79 %**
-  (from CHF 160,034 to CHF 34,189), saving **CHF 171,348** in October. The net real-data saving sits between the
-  fixed ±10 % and ±20 % assumptions — even though real shortage spikes reach +30 % to +60 %+ — because under the
-  2026 single-price system, misses that run opposite to the national grid offset part of the adverse hours. Under
-  the pre-2026 adverse-only two-price envelope on the exact same Swissgrid prices, the saving rises to **CHF 259,121**.
+- The penalty does not change our bids or battery schedule. It only changes how forecast errors are billed afterwards.
+- Every +10 percentage points of shortage penalty adds **CHF 84,162/month** to the demand-forecast saving. Battery value stays flat (~CHF 45k/month).
+- Under **real Swissgrid 2026 single-price settlement**, the ML demand forecast cuts real imbalance costs by **79 %** (CHF 160,034 to CHF 34,189) and saves **CHF 171,348** in October.
+- Real shortage spikes reach +30 % to +60 %+, yet the net single-price saving sits between the fixed 10 % and 20 % rules because hours where Zurich misses opposite to the national grid offset part of the adverse hours. Under the pre-2026 two-price envelope on the same Swissgrid prices, the saving is **CHF 259,121**.
 
 ## 8. Words used
 
