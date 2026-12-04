@@ -80,10 +80,42 @@ def build() -> str:
     shortage = round((meta["imbalance"]["shortage_price_factor"] - 1) * 100)
     battery = meta["battery"]
 
-    sens = [
+    sens_shortage = [
+        [
+            f"+{round(r['shortage_pct'])} % shortage (−{round((1 - r['surplus_factor']) * 100)} % surplus)",
+            chf(r["total_saving_chf"]),
+            chf(r["demand_part_chf"]),
+            chf(r["battery_part_chf"]),
+        ]
+        for r in bt.get("imbalance_shortage", [])
+    ]
+    real_block = bt.get("imbalance_real") or {}
+    for r in real_block.get("scenarios", []):
+        sens_shortage.append([
+            f"<b>{e(r['label'])}</b>" if r["mode"] == "real_single" else e(r["label"]),
+            f"<b>{chf(r['total_saving_chf'])}</b>" if r["mode"] == "real_single" else chf(r["total_saving_chf"]),
+            chf(r["demand_part_chf"]),
+            chf(r["battery_part_chf"]),
+        ])
+    sens_sym = [
         [f"±{round((r['shortage_factor'] - 1) * 100)} %", chf(r["total_saving_chf"]), chf(r["demand_part_chf"]), chf(r["battery_part_chf"])]
         for r in bt["imbalance"]
     ]
+    sens = sens_shortage if sens_shortage else sens_sym
+    oct_stat = next((s for s in real_block.get("stats", []) if "2026-10" in s["period"]), None)
+    yr_stat = next((s for s in real_block.get("stats", []) if "2026-01" in s["period"]), None)
+    real_note = ""
+    if oct_stat:
+        real_note = (
+            f" In real Swissgrid 2026 data (BG-AEP), when the Swiss grid is short "
+            f"({oct_stat['share_grid_short_pct']:.0f} % of October hours), the shortage premium is "
+            f"median +{oct_stat['short_premium_median_pct']:.0f} % and p90 +{oct_stat['short_premium_p90_pct']:.0f} %"
+        )
+        if yr_stat:
+            real_note += f" (Jan-Oct 2026 mean +{yr_stat['short_premium_mean_pct']:.0f} %)"
+        real_note += (
+            ". Under Swissgrid's 2026 single-price rule, misses opposite to the national grid offset part of those spikes."
+        )
     strategies = [
         [e(s["name"]), e(s["note"]), chf(s["saving_vs_baseline_chf"])] for s in test["strategies"]
     ]
@@ -173,9 +205,10 @@ The demand is the real grid load of Zurich (ewz); the prices are the real Swiss 
     <div><b>{d["pct_ceiling_captured_total"]:.0f} %</b><span>of what knowing the future would have saved</span></div>
   </div>
   {f'<p class="note">31 days is short: with a 7-day block bootstrap, anything from {chf(ci["block_low"])} to {chf(ci["block_high"])} is plausible (95 %).</p>' if ci else ''}
-  <h3>Sensitivity to the assumed imbalance penalty</h3>
-  {table(["Penalty", "Total saving", "From demand forecast", "From battery"], sens, right={1, 2, 3})}
-  <p class="note">The demand part scales with the penalty; the battery part does not depend on it.</p>
+  <h3>Sensitivity to the shortage penalty (10 %–60 %) &amp; real Swissgrid 2026 prices</h3>
+  {table(["Penalty scenario", "Total saving", "From demand forecast", "From battery"], sens, right={1, 2, 3})}
+  <p class="note">The demand part scales linearly with the penalty; the battery part does not depend on it.{e(real_note)}</p>
+  {f'<details><summary>Symmetric penalty sensitivity (±10 % to ±60 %)</summary>{table(["Symmetric penalty", "Total saving", "From demand forecast", "From battery"], sens_sym, right={1, 2, 3})}</details>' if sens_shortage else ''}
   <h3>All strategies compared</h3>
   {table(["Strategy", "What it means", "Saving vs baseline"], strategies, right={2})}
 </section>

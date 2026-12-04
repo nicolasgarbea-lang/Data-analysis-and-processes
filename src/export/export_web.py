@@ -707,7 +707,58 @@ def build_backtest() -> dict:
     for k, col in [("total_saving_chf", "total_saving_chf"), ("demand_part_chf", "demand_forecast_part_chf"),
                    ("battery_part_chf", "battery_part_chf")]:
         assert abs(ref[0][k] - d[col]) < 1.0, f"imbalance sensitivity {k} differs from the decomposition"
-    return {"splits": splits, "battery_size": battery_size, "price_error": price_error, "imbalance": imb}
+
+    out = {"splits": splits, "battery_size": battery_size, "price_error": price_error, "imbalance": imb}
+    imb_path = REPORTS / "backtest_imbalance_sensitivity.csv"
+    if imb_path.exists():
+        it = pd.read_csv(imb_path)
+        sh = it[it["scenario_group"] == "shortage_only"].sort_values("shortage_factor")
+        out["imbalance_shortage"] = [
+            {
+                "shortage_factor": float(r.shortage_factor),
+                "surplus_factor": float(r.surplus_factor),
+                "shortage_pct": float(r.shortage_pct),
+                "total_saving_chf": req(r.total_saving_chf, chf),
+                "demand_part_chf": req(r.demand_forecast_part_chf, chf),
+                "battery_part_chf": req(r.battery_value_ml_chf, chf),
+                "baseline_penalty_chf": req(r.baseline_penalty_chf, chf),
+                "ml_penalty_chf": req(r.ml_penalty_chf, chf),
+            }
+            for r in sh.itertuples()
+        ]
+        real_rows = it[it["scenario_group"] == "real_swissgrid"]
+        stats_path = REPORTS / "imbalance_real_stats.csv"
+        stats_list = []
+        if stats_path.exists():
+            st_df = pd.read_csv(stats_path)
+            stats_list = [
+                {
+                    "period": str(r.period),
+                    "hours": int(r.hours),
+                    "share_grid_short_pct": round(float(r.share_grid_short_pct), 1),
+                    "short_premium_median_pct": round(float(r.short_premium_median_pct), 1),
+                    "short_premium_mean_pct": round(float(r.short_premium_mean_pct), 1),
+                    "short_premium_p75_pct": round(float(r.short_premium_p75_pct), 1),
+                    "short_premium_p90_pct": round(float(r.short_premium_p90_pct), 1),
+                }
+                for r in st_df.itertuples()
+            ]
+        out["imbalance_real"] = {
+            "scenarios": [
+                {
+                    "mode": str(r.mode),
+                    "label": str(r.label),
+                    "total_saving_chf": req(r.total_saving_chf, chf),
+                    "demand_part_chf": req(r.demand_forecast_part_chf, chf),
+                    "battery_part_chf": req(r.battery_value_ml_chf, chf),
+                    "baseline_penalty_chf": req(r.baseline_penalty_chf, chf),
+                    "ml_penalty_chf": req(r.ml_penalty_chf, chf),
+                }
+                for r in real_rows.itertuples()
+            ],
+            "stats": stats_list,
+        }
+    return out
 
 
 # ---------------------------------------------------------------------------

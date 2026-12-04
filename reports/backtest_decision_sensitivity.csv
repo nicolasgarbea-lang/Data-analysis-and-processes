@@ -1,7 +1,10 @@
 parameter,value,saving_ml_battery_vs_baseline_chf,demand_forecast_part_chf,battery_value_ml_chf,battery_value_ceiling_chf,battery_value_naive_battery_chf,share_cleared_naive_battery,battery_value_ml_battery_chf,share_cleared_ml_battery,cycles_ml_battery,battery_value_perfect_foresight_hourly_battery_chf,cycles_perfect_foresight_hourly_battery,battery_value_perfect_foresight_battery_chf,cycles_perfect_foresight_battery
 imbalance_factors,1.1/0.9,135997.6479043439,90516.73705254495,45480.91085179895,59975.24683677405,,,,,,,,,
 imbalance_factors,1.2/0.8,226499.2646007836,181033.47410508245,45465.790495701134,59975.24683677405,,,,,,,,,
+imbalance_factors,1.3/0.7,317000.8812972456,271550.2111576274,45450.67013961822,59975.24683677405,,,,,,,,,
+imbalance_factors,1.4/0.6,407502.49799370766,362066.94821017236,45435.5497835353,59975.24683677405,,,,,,,,,
 imbalance_factors,1.5/0.5,498004.1146901548,452583.68526270986,45420.429427444935,59975.24683677405,,,,,,,,,
+imbalance_factors,1.6/0.4,588505.731386587,543100.4223152548,45405.309071332216,59975.24683677405,,,,,,,,,
 charge_limit_factor,0.7,,,,,-2774.610934741795,0.2039976663833611,12314.83338741213,0.20973054646324762,,,,,
 charge_limit_factor,0.8,,,,,14908.648986816406,0.4568019576892808,43666.58189737052,0.6505104177529517,,,,,
 charge_limit_factor,0.9,,,,,30915.784715987742,0.7346610740317865,45465.790495701134,0.983113412914586,,,,,
