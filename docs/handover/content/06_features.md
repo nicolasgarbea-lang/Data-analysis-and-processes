@@ -96,3 +96,15 @@ changes) with independent code; all matched. The final reviewer recomputed 5 fea
 | Centred 7-day window in the Swiss load quality flag | it looks a few days ahead | only a flag; a replay of all forecast days changed no feature value |
 | COVID index of the day | measures were sometimes announced only hours before | training rows 2020–2022 only; 0 in validation and test |
 | New columns in the European weather file | would enter the price model without an explicit check | the file contains only safe columns today; maintenance risk |
+
+## Same-day morning demand test (D 00:00-09:00)
+
+Under the assumption that the DSO reads its own smart meters in near real time (one-hour margin, cutoff D 09:00 local,
+the same margin as observed weather), we tested adding five same-day demand features to the demand model: day D blocks
+00-04 and 04-08, the D 00:00-09:00 mean, and its ratios to the same morning hours on D-7 and D-1
+(`src/models/same_day_demand_test.py`, `reports/same_day_demand_test.csv`). With the exact same frozen model settings,
+overall MAE was 3.299 vs 3.202 MW in September 2026 (+0.097 MW, Diebold-Mariano p = 0.436), 3.366 vs 3.362 MW in
+October 2026 (+0.003 MW, p = 0.966), and 4.624 vs 4.647 MW over the 11 rolling months (-0.023 MW, p = 0.540). Morning
+blocks 00-04 and 04-08 improved slightly in October and rolling (-0.09 to -0.23 MW), but daytime blocks lost that gain.
+Because the features did not improve September or October and no Diebold-Mariano test was significant, we **did not
+keep** them in the production demand model and kept the end-of-D-1 cutoff.

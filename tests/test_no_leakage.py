@@ -255,3 +255,54 @@ def test_default_lists_are_clean(stored):
     for m in (fs.ORACLE_WEATHER_MAP, fs.FORECAST_WEATHER_MAP, fs.JMA_WEATHER_MAP):
         for h, alt in m.items():
             assert h in stored.columns and alt in stored.columns, (h, alt)
+
+
+def test_same_day_demand_cutoff_and_sensitivity(tables):
+    """Same-day demand features use D 00:00-09:00 only:
+    (1) Poisoning any demand at or after D 09:00 changes NO feature (default or same-day).
+    (2) Changing a demand value in D 00:00-09:00 changes the same-day features, while
+        existing end-of-D-1 demand features stay untouched.
+    """
+    test_dates = [pd.Timestamp("2026-10-15"), pd.Timestamp("2026-10-26")]  # regular day + day after autumn DST
+    for d in test_dates:
+        base = build_features(tables, [d]).set_index(["delivery_date", "block"])
+        issue = base["forecast_issue_time_utc"].iloc[0]
+        cutoff_same_day = issue - pd.Timedelta(hours=1)  # D 09:00 local in UTC
+        day_d_start = midnight_utc(d - pd.Timedelta(days=1))
+
+        # (1) Poison every demand hour whose interval ends after D 09:00 (i.e. starts >= D 09:00)
+        t_after = dict(tables)
+        dem_after = tables["demand"].copy()
+        dem_after.loc[dem_after["timestamp_utc"] >= cutoff_same_day, "load_mw"] += POISON
+        t_after["demand"] = dem_after
+        reb_after = build_features(t_after, [d]).set_index(["delivery_date", "block"])
+
+        check_cols = list(dict.fromkeys(FEATURES + fs.DEMAND_SAME_DAY_FEATURES))
+        for col in check_cols:
+            if col == "block":
+                continue
+            assert np.allclose(base[col].to_numpy(float), reb_after[col].to_numpy(float), equal_nan=True), (
+                f"{d.date()}: feature {col} changed when demand >= D 09:00 was poisoned"
+            )
+
+        # (2) Change one hour inside D 00:00-09:00 (e.g. D 02:00 local, in block 0) and one in D 05:00 (block 1)
+        t_morning = dict(tables)
+        dem_m = tables["demand"].copy()
+        in_b0 = (dem_m["timestamp_utc"] >= day_d_start + pd.Timedelta(hours=2)) & (
+            dem_m["timestamp_utc"] < day_d_start + pd.Timedelta(hours=3)
+        )
+        in_b1 = (dem_m["timestamp_utc"] >= day_d_start + pd.Timedelta(hours=5)) & (
+            dem_m["timestamp_utc"] < day_d_start + pd.Timedelta(hours=6)
+        )
+        dem_m.loc[in_b0 | in_b1, "load_mw"] += 50.0
+        t_morning["demand"] = dem_m
+        reb_m = build_features(t_morning, [d]).set_index(["delivery_date", "block"])
+
+        for col in fs.DEMAND_SAME_DAY_FEATURES:
+            assert not np.allclose(base[col].to_numpy(float), reb_m[col].to_numpy(float), equal_nan=True), (
+                f"{d.date()}: same-day feature {col} did not respond to D 00:00-09:00 demand change"
+            )
+        for col in fs.DEMAND_LAG_FEATURES:
+            assert np.allclose(base[col].to_numpy(float), reb_m[col].to_numpy(float), equal_nan=True), (
+                f"{d.date()}: end-of-D-1 feature {col} changed when D morning demand changed"
+            )

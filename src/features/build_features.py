@@ -214,11 +214,12 @@ class Ctx:
         d_end = grid.days["end"].reindex(self.d).to_numpy()                  # end of D+1
         # latest allowed END of a window, per source and row
         self.cutoff = {
-            "demand": dm1_start,            # ewz demand known up to end of D-1
-            "price": d_start,               # CH prices of day D known (auction D-1)
-            "neighbours": d_start,          # SDAC prices of day D known
-            "power": dm1_start,             # Swiss load/generation known up to end of D-1
-            "weather_obs": self.issue - HOUR_NS,  # hours ending <= issue time - 1 h
+            "demand": dm1_start,                       # ewz demand known up to end of D-1
+            "demand_same_day": self.issue - HOUR_NS,   # same-day DSO meter data up to D 09:00 (issue - 1 h)
+            "price": d_start,                          # CH prices of day D known (auction D-1)
+            "neighbours": d_start,                     # SDAC prices of day D known
+            "power": dm1_start,                        # Swiss load/generation known up to end of D-1
+            "weather_obs": self.issue - HOUR_NS,       # hours ending <= issue time - 1 h
         }
         # forecast sources: only windows inside the delivery day D+1
         self.delivery_day = (d_start, d_end)
@@ -279,6 +280,7 @@ def prepare_sources(tables: dict) -> dict:
     """Turn the raw tables into Hourly / AsOf objects with the derived hourly columns."""
     src = {}
     src["demand"] = Hourly(tables["demand"], ["load_mw"])
+    src["demand_same_day"] = src["demand"]
     src["price"] = Hourly(tables["price"], ["price_eur_mwh"])
     src["neighbours"] = Hourly(tables["neighbours"], list(NEIGHBOURS.values()))
 
@@ -380,6 +382,23 @@ def demand_features(c: Ctx) -> dict:
     prev_7d = c.days("demand", "load_mw", 15, 9)                         # days D-14 .. D-8
     f["demand_trend_7d"] = f["demand_mean_last_7d"] / prev_7d
     f["expected_demand_proxy"] = f["demand_mean_same_block_same_weekday_4w"]
+
+    # Same-day morning demand on day D up to 09:00 local (issue time - 1 h), under separate cutoff
+    f["demand_d_block_0"] = c.block("demand_same_day", "load_mw", 1, block=0)
+    f["demand_d_block_1"] = c.block("demand_same_day", "load_mw", 1, block=1)
+
+    def _morning_00_09(k_days: int, src_key: str) -> np.ndarray:
+        day_local = c.d - k_days * DAY
+        s = c.grid.days["start"].reindex(day_local).to_numpy()
+        e = to_ns((day_local + pd.Timedelta(hours=9)).tz_localize(TZ).tz_convert("UTC"))
+        return c.window(src_key, "load_mw", s, e, "mean")
+
+    m_d = _morning_00_09(1, "demand_same_day")     # D 00:00-09:00
+    m_dm1 = _morning_00_09(2, "demand")            # D-1 00:00-09:00
+    m_dm7 = _morning_00_09(8, "demand")            # D-7 00:00-09:00
+    f["demand_d_morning_mean_mw"] = m_d
+    f["demand_d_morning_ratio_7d"] = m_d / m_dm7
+    f["demand_d_morning_ratio_1d"] = m_d / m_dm1
     return f
 
 

@@ -1,7 +1,7 @@
 # Data check: features.parquet
 
 - rows: 17088 (2848 delivery days x 6 blocks)
-- columns: 292
+- columns: 297
 - delivery dates: 2019-01-15 -> 2026-11-01 (local Europe/Zurich days)
 - hours_in_block values: [3, 4, 5]
 - built by `src/features/build_features.py`; column meaning in `docs/data_dictionary_features.md`
@@ -12,74 +12,74 @@
 
 | column | NaN % | NaN % from 2019-02-15 |
 |---|---|---|
-| eu_wind_cubed_de_north_safe | 65.28 | 64.90 |
-| eu_wind100_ms_de_north_safe | 65.28 | 64.90 |
 | eu_wind_cubed_de_central_safe | 65.28 | 64.90 |
 | eu_wind_cubed_de_northeast_safe | 65.28 | 64.90 |
+| eu_wind_cubed_de_north_safe | 65.28 | 64.90 |
 | eu_wind100_ms_de_central_safe | 65.28 | 64.90 |
-| eu_wind100_ms_de_northeast_safe | 65.28 | 64.90 |
 | eu_wind_cubed_de_mean_safe | 65.28 | 64.90 |
-| eu_wind100_ms_de_north_safe_day | 65.27 | 64.89 |
-| eu_wind100_ms_de_northeast_safe_day | 65.27 | 64.89 |
-| eu_wind_cubed_de_central_safe_day | 65.27 | 64.89 |
+| eu_wind100_ms_de_northeast_safe | 65.28 | 64.90 |
+| eu_wind100_ms_de_north_safe | 65.28 | 64.90 |
 | eu_wind_cubed_de_northeast_safe_day | 65.27 | 64.89 |
 | eu_wind_cubed_de_north_safe_day | 65.27 | 64.89 |
-| eu_wind_cubed_de_mean_safe_day | 65.27 | 64.89 |
+| eu_wind_cubed_de_central_safe_day | 65.27 | 64.89 |
 | eu_wind100_ms_de_central_safe_day | 65.27 | 64.89 |
-| temp_day_mean_fc | 64.33 | 63.93 |
-| eu_radiation_wm2_de_mean_safe | 64.33 | 63.93 |
-| sunshine_day_sum_fc | 64.33 | 63.93 |
+| eu_wind_cubed_de_mean_safe_day | 65.27 | 64.89 |
+| eu_wind100_ms_de_northeast_safe_day | 65.27 | 64.89 |
+| eu_wind100_ms_de_north_safe_day | 65.27 | 64.89 |
 | radiation_day_mean_fc | 64.33 | 63.93 |
-| eu_radiation_wm2_de_north_safe | 64.33 | 63.93 |
 | temp_day_max_fc | 64.33 | 63.93 |
+| sunshine_day_sum_fc | 64.33 | 63.93 |
 | temp_day_min_fc | 64.33 | 63.93 |
-| eu_radiation_wm2_ch_bern_safe | 64.33 | 63.93 |
 | eu_radiation_wm2_ch_alps_safe | 64.33 | 63.93 |
 | eu_radiation_wm2_it_milan_safe | 64.33 | 63.93 |
 | eu_radiation_wm2_de_south_safe | 64.33 | 63.93 |
 | eu_radiation_wm2_de_central_safe | 64.33 | 63.93 |
 | eu_radiation_wm2_de_northeast_safe | 64.33 | 63.93 |
-| sunshine_min_fc | 64.30 | 63.91 |
-| wind_ms_fc | 64.30 | 63.91 |
-| radiation_wm2_fc | 64.30 | 63.91 |
+| eu_radiation_wm2_de_north_safe | 64.33 | 63.93 |
+| temp_day_mean_fc | 64.33 | 63.93 |
+| eu_radiation_wm2_de_mean_safe | 64.33 | 63.93 |
+| eu_radiation_wm2_ch_bern_safe | 64.33 | 63.93 |
 | temp_c_fc | 64.30 | 63.91 |
+| humidity_pct_fc | 64.30 | 63.91 |
+| radiation_wm2_fc | 64.30 | 63.91 |
+| sunshine_min_fc | 64.30 | 63.91 |
 | cloud_pct_fc | 64.30 | 63.91 |
+| wind_ms_fc | 64.30 | 63.91 |
 | precip_mm_fc | 64.30 | 63.91 |
-| cooling_degree_fc | 64.30 | 63.91 |
 | temp_c_sq_fc | 64.30 | 63.91 |
 | heating_degree_fc | 64.30 | 63.91 |
+| cooling_degree_fc | 64.30 | 63.91 |
 | temp_change_fc_vs_dm1_fc | 64.30 | 63.91 |
-| humidity_pct_fc | 64.30 | 63.91 |
-| eu_temp_c_fr_mean_safe | 64.30 | 63.90 |
-| eu_temp_c_de_north_safe | 64.30 | 63.90 |
-| eu_temp_c_de_northeast_safe | 64.30 | 63.90 |
 | eu_precip_mm_ch_alps_safe | 64.30 | 63.90 |
 | eu_temp_c_ch_bern_safe | 64.30 | 63.90 |
+| eu_temp_c_fr_mean_safe | 64.30 | 63.90 |
 | eu_temp_c_ch_alps_safe | 64.30 | 63.90 |
 | eu_temp_c_it_milan_safe | 64.30 | 63.90 |
 | eu_temp_c_fr_lyon_safe | 64.30 | 63.90 |
 | eu_temp_c_fr_paris_safe | 64.30 | 63.90 |
 | eu_temp_c_de_south_safe | 64.30 | 63.90 |
 | eu_temp_c_de_central_safe | 64.30 | 63.90 |
+| eu_temp_c_de_north_safe | 64.30 | 63.90 |
+| eu_temp_c_de_northeast_safe | 64.30 | 63.90 |
+| eu_temp_c_fr_lyon_safe_day | 64.29 | 63.90 |
 | eu_radiation_wm2_de_south_safe_day | 64.29 | 63.90 |
-| eu_temp_c_it_milan_safe_day | 64.29 | 63.90 |
+| eu_temp_c_de_north_safe_day | 64.29 | 63.90 |
+| eu_radiation_wm2_de_central_safe_day | 64.29 | 63.90 |
 | eu_radiation_wm2_de_northeast_safe_day | 64.29 | 63.90 |
 | eu_radiation_wm2_de_north_safe_day | 64.29 | 63.90 |
-| eu_temp_c_de_northeast_safe_day | 64.29 | 63.90 |
 | eu_temp_c_ch_bern_safe_day | 64.29 | 63.90 |
-| eu_temp_c_fr_mean_safe_day | 64.29 | 63.90 |
-| eu_radiation_wm2_ch_alps_safe_day | 64.29 | 63.90 |
 | eu_temp_c_ch_alps_safe_day | 64.29 | 63.90 |
-| eu_radiation_wm2_de_mean_safe_day | 64.29 | 63.90 |
-| eu_temp_c_de_north_safe_day | 64.29 | 63.90 |
+| eu_temp_c_it_milan_safe_day | 64.29 | 63.90 |
 | eu_radiation_wm2_it_milan_safe_day | 64.29 | 63.90 |
-| eu_temp_c_fr_lyon_safe_day | 64.29 | 63.90 |
 | eu_temp_c_fr_paris_safe_day | 64.29 | 63.90 |
 | eu_temp_c_de_south_safe_day | 64.29 | 63.90 |
-| eu_temp_c_de_central_safe_day | 64.29 | 63.90 |
 | eu_radiation_wm2_ch_bern_safe_day | 64.29 | 63.90 |
 | eu_precip_mm_ch_alps_safe_day | 64.29 | 63.90 |
-| eu_radiation_wm2_de_central_safe_day | 64.29 | 63.90 |
+| eu_temp_c_de_central_safe_day | 64.29 | 63.90 |
+| eu_temp_c_fr_mean_safe_day | 64.29 | 63.90 |
+| eu_radiation_wm2_de_mean_safe_day | 64.29 | 63.90 |
+| eu_temp_c_de_northeast_safe_day | 64.29 | 63.90 |
+| eu_radiation_wm2_ch_alps_safe_day | 64.29 | 63.90 |
 | stations_zh_count | 24.61 | 23.78 |
 | charging_kw_zh | 24.61 | 23.78 |
 | demand_lag_364d_same_block | 12.29 | 11.32 |
@@ -123,6 +123,11 @@
 | demand_dm1_block_5 | 0.000 | 0.000 |
 | demand_trend_7d | 0.000 | 0.000 |
 | expected_demand_proxy | 0.000 | 0.000 |
+| demand_d_block_0 | 0.000 | 0.000 |
+| demand_d_block_1 | 0.000 | 0.000 |
+| demand_d_morning_mean_mw | 0.000 | 0.000 |
+| demand_d_morning_ratio_7d | 0.000 | 0.000 |
+| demand_d_morning_ratio_1d | 0.000 | 0.000 |
 | temp_c_obs | 0.047 | 0.047 |
 | temp_c_fc | 64.302 | 63.910 |
 | radiation_wm2_obs | 0.000 | 0.000 |
