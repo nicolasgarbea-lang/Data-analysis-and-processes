@@ -130,10 +130,13 @@ and comparing them against the Swiss day-ahead price shows that **30 %–60 % sh
 | Real Swissgrid 2026 (adverse two-price envelope) | CHF 259,121 | CHF 213,564 | CHF 45,557 | CHF 350,308 | CHF 136,744 |
 
 **Key takeaway:**
-- The penalty does not change our bids or battery schedule. It only changes how forecast errors are billed afterwards.
-- Every +10 percentage points of shortage penalty adds **CHF 84,162/month** to the demand-forecast saving. Battery value stays flat (~CHF 45k/month).
-- Under **real Swissgrid 2026 single-price settlement**, the ML demand forecast cuts real imbalance costs by **79 %** (CHF 160,034 to CHF 34,189) and saves **CHF 171,348** in October.
-- Real shortage spikes reach +30 % to +60 %+, yet the net single-price saving sits between the fixed 10 % and 20 % rules because hours where Zurich misses opposite to the national grid offset part of the adverse hours. Under the pre-2026 two-price envelope on the same Swissgrid prices, the saving is **CHF 259,121**.
+- Real Swissgrid 15-minute settlement is now the main imbalance result for all 13 backtest months (`reports/backtest_imbalance_real_monthly.csv`, `reports/backtest_imbalance_real_ci.csv`), while fixed ±10 % to ±60 % penalties remain as a sensitivity.
+- **Oct to Dec 2025 (old two-price system, `BG-short` / `BG-long`):** CHF 1,223,045 saved (15-min; CHF 1,404,666 hourly).
+- **Jan to Oct 2026 (new single-price system, `BG-AEP`):** CHF 2,990,779 saved (CHF 2,314,913 demand + CHF 675,867 battery; 7-day block bootstrap 95 % CI CHF 1,381,694 to CHF 5,584,345).
+- **October 2026 test month (15-min `BG-AEP`):** CHF 171,348 saved (CHF 125,845 demand + CHF 45,503 battery; 7-day block bootstrap 95 % CI CHF 52,988 to CHF 325,371).
+- **All 13 months combined (Oct 2025 to Oct 2026, 15-min):** CHF 4,213,824 saved (CHF 3,474,493 demand + CHF 739,332 battery; 7-day block bootstrap 95 % CI CHF 2,436,378 to CHF 6,560,755), versus CHF 2,609,178 under the fixed ±20 % assumption.
+- Under 2026 single-price settlement, moving from hourly to 15-minute settlement raises every hourly bidder's absolute imbalance bill (+CHF 78,622 in Oct 2026; +CHF 527,632 in Jan to Oct 2026) due to within-hour demand ramps, while leaving the saving vs the hourly baseline unchanged because that ramp term cancels out linearly. Under the non-linear 2025 two-price system, 15-minute settlement lowers the 3-month saving by CHF 181,621.
+- The penalty does not change our bids or battery schedule; it only changes how forecast errors are billed afterwards. What remains assumed: a fictional 20 MW / 40 MWh battery, hourly rather than 15-minute auction bids, and no intraday trading.
 
 ## 8. Words used
 

@@ -14,15 +14,19 @@ before the Swiss day-ahead auction closes, the project
 3. turns the plan into hourly auction bids, and
 4. in the backtest, settles the bids with the actual prices and demand (imbalance included), in CHF.
 
-Test month October 2026: demand MAE 3.34 MW, price MAE 10.99 EUR/MWh, CHF 226,499 saved against a naive rule without
-battery (CHF 181,033 from the better demand forecast, CHF 45,466 from the battery).
+Test month October 2026: demand MAE 3.34 MW, price MAE 10.99 EUR/MWh. Under **real Swissgrid quarter-hour settlement**
+(BG-AEP single price, `reports/backtest_imbalance_real_monthly.csv`), the system saves **CHF 171,348** in October 2026
+(CHF 125,845 from the better demand forecast, CHF 45,503 from the battery; 7-day block bootstrap 95 % interval
+CHF 52,988 to 325,371). Across all 10 months of 2026 (Jan to Oct, real single price) it saves **CHF 2,990,779**
+(95 % interval CHF 1,381,694 to 5,584,345); across all 13 months including Oct to Dec 2025 under Swissgrid's 2025
+two-price system it saves **CHF 4,213,824** (95 % interval CHF 2,436,378 to 6,560,755). Under the fixed ±20 %
+sensitivity rule, October is CHF 226,499 (CHF 181,033 demand + CHF 45,466 battery).
 
-> **Caveat next to the headline.** This is a simulation of **one test month** with **assumed imbalance prices**
-> (p ± 0.2·|p|) and a **fictional battery**. About 80 % of the saving is avoided assumed imbalance penalty: with half
-> the penalty (±10 %) it would be CHF 135,998 (90,517 demand + 45,481 battery). Swissgrid's real settlement is
-> quarter-hourly with a single price since 2026, so these numbers do not prove that the demand forecast is worth more
-> than the battery under real settlement. The 95 % interval is CHF 129,685 to 354,460 when runs of 7 days are kept
-> together (158,868 to 306,077 if the days were independent).
+> **Caveat next to the headline.** Real Swissgrid 15-minute prices are now used for all 13 months (2025 two-price
+> `BG-short` / `BG-long` for Oct to Dec 2025, 2026 single-price `BG-AEP` for Jan to Oct 2026; fixed ±10 % to ±60 %
+> stay as a sensitivity). What remains assumed: the 20 MW / 40 MWh battery is fictional, bids are placed hourly rather
+> than per quarter-hour (causing an unavoidable within-hour ramp cost for every hourly bidder), and no intraday
+> trading is modelled. October 2026 is still the only clean out-of-sample test month for the tuned decision rules.
 
 **Research question:** how much can a DSO save by combining a demand forecast and a price forecast with a
 storage-constrained bidding optimisation, compared with naive planning? Known weak points in plain words: one-pager

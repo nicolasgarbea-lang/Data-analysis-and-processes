@@ -740,13 +740,31 @@ ML forecast loses less than random noise of the same size, probably because more
 
 *Source: `reports/backtest_decision_sensitivity.csv`.*
 
-The value of the demand forecast is **proportional to the assumed imbalance penalty**: CHF 90,517 with factors
-1.1/0.9, CHF 452,584 with 1.5/0.5. The battery value hardly moves. Within these assumed multipliers the demand
-forecast stays ahead of the battery (about twice the battery even at ±10 %). But real Swissgrid settlement is
-quarter-hourly with a single price since 2026, and a deviation in the helpful direction can even earn money. The
-multipliers therefore do not prove that the demand forecast is worth more than the battery under real settlement;
-that needs real imbalance prices (§10). A charge limit of 0.9 × expected discharge price − wear cost lets 98.31 % of
-the offered charge volume clear; a tighter limit (0.7) blocks most charging and destroys most of the value.
+The value of the demand forecast is **proportional to the assumed imbalance penalty**: CHF 90,517 with symmetric
+factors 1.1/0.9, CHF 271,550 with 1.3/0.7, CHF 452,584 with 1.5/0.5, and CHF 543,100 with 1.6/0.4 (shortage-only
+10 % to 60 % with surplus fixed at -20 %: CHF 96,872 to CHF 517,679; `reports/backtest_imbalance_sensitivity.csv`).
+The battery value hardly moves (~CHF 45,500).
+
+**Real Swissgrid quarter-hour settlement (main imbalance result).** To remove the ±20 % assumption, we downloaded
+Swissgrid's published 15-minute imbalance prices for all 13 backtest months: the 2025 two-price system (`BG-short` /
+`BG-long`, Oct to Dec 2025) and the 2026 single-price system (`BG-AEP`, Jan to Oct 2026). Only the settlement changes;
+all forecasts, bids, battery plans and tuned rules stay identical (`reports/backtest_imbalance_real_monthly.csv`,
+`reports/backtest_imbalance_real_ci.csv`):
+
+- **October 2026 (test month, 15-min single-price):** **CHF 171,348** saved (CHF 125,845 demand forecast + CHF 45,503
+  battery), 7-day block bootstrap 95 % interval **CHF 52,988 to CHF 325,371**.
+- **Jan to Oct 2026 (10 months, 15-min single-price):** **CHF 2,990,779** saved (CHF 2,314,913 demand + CHF 675,867
+  battery), 95 % interval **CHF 1,381,694 to CHF 5,584,345**.
+- **Oct 2025 to Oct 2026 (all 13 months, 2025 two-price + 2026 single-price, 15-min):** **CHF 4,213,824** saved
+  (CHF 3,474,493 demand + CHF 739,332 battery), 95 % interval **CHF 2,436,378 to CHF 6,560,755** (hourly settlement
+  gives CHF 4,395,445 because 15-minute misses inside an hour do not cancel under the 2025 two-price rule).
+- Under the 2026 single-price rule, 15-minute settlement raises every hourly bidder's absolute imbalance bill by
+  CHF 78,622 in October (CHF 527,632 in Jan to Oct 2026) due to within-hour demand ramps, while leaving the saving
+  against the hourly baseline unchanged because that ramp cost is identical for both strategies. What remains assumed:
+  no intraday trading and hourly rather than quarter-hourly auction bids.
+
+A charge limit of 0.9 × expected discharge price − wear cost lets 98.31 % of the offered charge volume clear; a
+tighter limit (0.7) blocks most charging and destroys most of the value.
 
 ### 6.7 Robustness: the rolling year
 

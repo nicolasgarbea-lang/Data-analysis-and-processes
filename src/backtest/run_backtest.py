@@ -221,19 +221,28 @@ class ImbalanceParams:
       With |p| the penalty hurts also when p is negative.
     * ``mode == "real_single"``: Swissgrid's 2026 single-price system (BG-AEP), where
       both shortage and surplus settle at the published real imbalance price ``p_imb``.
+    * ``mode == "real_two_price"``: Swissgrid's pre-2026 two-price system (2025), where
+      shortage pays ``BG-short`` and surplus receives ``BG-long``.
     * ``mode == "real_two_price_envelope"``: adverse-only benchmark using real Swissgrid
-      prices (shortage pays ``max(p, p_imb)``, surplus receives ``min(p, p_imb)``).
+      2026 prices (shortage pays ``max(p, p_imb)``, surplus receives ``min(p, p_imb)``).
+    * ``mode == "real_auto"``: uses ``real_two_price`` before 2026-01-01 and
+      ``real_single`` from 2026-01-01 onwards.
+    * ``resolution``: ``"hourly"`` (default) or ``"15min"`` (quarter-hour settlement using
+      15-minute ewz demand and 15-minute Swissgrid prices, with hourly purchases and battery
+      dispatch spread evenly across each hour's four quarter-hours).
     """
 
     shortage_factor: float = 1.2
     surplus_factor: float = 0.8
     mode: str = "fixed"
+    resolution: str = "hourly"
 
     def __post_init__(self):
-        if self.mode not in ("fixed", "real_single", "real_two_price_envelope"):
-            raise ValueError(
-                f"imbalance mode must be 'fixed', 'real_single' or 'real_two_price_envelope', not {self.mode!r}"
-            )
+        valid_modes = ("fixed", "real_single", "real_two_price", "real_two_price_envelope", "real_auto")
+        if self.mode not in valid_modes:
+            raise ValueError(f"imbalance mode must be one of {valid_modes}, not {self.mode!r}")
+        if self.resolution not in ("hourly", "15min"):
+            raise ValueError(f"imbalance resolution must be 'hourly' or '15min', not {self.resolution!r}")
 
     @classmethod
     def from_config(cls, **overrides) -> "ImbalanceParams":
@@ -245,18 +254,61 @@ class ImbalanceParams:
         return replace(base, **overrides)
 
 
-@lru_cache(maxsize=1)
-def load_imbalance_prices() -> pd.Series:
-    """Published Swissgrid 2026 hourly imbalance prices (EUR/MWh), indexed by UTC timestamp."""
-    p = ROOT / load_config()["paths"]["processed"] / "imbalance_ch_hourly.parquet"
+def _require_imbalance_file(filename: str):
+    p = ROOT / load_config()["paths"]["processed"] / filename
     if not p.exists():
         raise FileNotFoundError(
             f"Real Swissgrid imbalance prices not found at {p}. "
             "Run `.venv/bin/python -m src.data.load_imbalance_ch` first."
         )
-    df = pd.read_parquet(p, columns=["timestamp_utc", "imbalance_price_eur_mwh"])
+    return p
+
+
+@lru_cache(maxsize=1)
+def load_imbalance_prices() -> pd.Series:
+    """Published Swissgrid 2026 hourly imbalance prices (EUR/MWh), indexed by UTC timestamp."""
+    df = pd.read_parquet(_require_imbalance_file("imbalance_ch_hourly.parquet"),
+                         columns=["timestamp_utc", "imbalance_price_eur_mwh"])
     ts = pd.to_datetime(df["timestamp_utc"], utc=True)
     return pd.Series(df["imbalance_price_eur_mwh"].to_numpy(float), index=ts, name="imbalance_price_eur_mwh")
+
+
+@lru_cache(maxsize=1)
+def load_imbalance_prices_15min() -> pd.Series:
+    """Published Swissgrid 2026 15-minute imbalance prices (EUR/MWh), indexed by UTC timestamp."""
+    df = pd.read_parquet(_require_imbalance_file("imbalance_ch_15min.parquet"),
+                         columns=["timestamp_utc", "imbalance_price_eur_mwh"])
+    ts = pd.to_datetime(df["timestamp_utc"], utc=True)
+    return pd.Series(df["imbalance_price_eur_mwh"].to_numpy(float), index=ts, name="imbalance_price_eur_mwh")
+
+
+@lru_cache(maxsize=1)
+def load_imbalance_prices_2025() -> pd.DataFrame:
+    """Published Swissgrid 2025 hourly two-price imbalance table (BG-short / BG-long, EUR/MWh)."""
+    df = pd.read_parquet(_require_imbalance_file("imbalance_ch_2025_hourly.parquet"),
+                         columns=["timestamp_utc", "short_price_eur_mwh", "long_price_eur_mwh"])
+    df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True)
+    return df.set_index("timestamp_utc")
+
+
+@lru_cache(maxsize=1)
+def load_imbalance_prices_2025_15min() -> pd.DataFrame:
+    """Published Swissgrid 2025 15-minute two-price imbalance table (BG-short / BG-long, EUR/MWh)."""
+    df = pd.read_parquet(_require_imbalance_file("imbalance_ch_2025_15min.parquet"),
+                         columns=["timestamp_utc", "short_price_eur_mwh", "long_price_eur_mwh"])
+    df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True)
+    return df.set_index("timestamp_utc")
+
+
+@lru_cache(maxsize=1)
+def load_demand_15min() -> pd.Series:
+    """Cleaned 15-minute ewz Zurich demand in MWh per quarter-hour, indexed by UTC start-of-interval."""
+    p = ROOT / load_config()["paths"]["processed"] / "demand_ewz.parquet"
+    if not p.exists():
+        raise FileNotFoundError(f"15-minute ewz demand not found at {p}.")
+    df = pd.read_parquet(p, columns=["timestamp_utc", "load_kwh_15min"])
+    ts = pd.to_datetime(df["timestamp_utc"], utc=True)
+    return pd.Series(df["load_kwh_15min"].to_numpy(float) / 1000.0, index=ts, name="demand_mwh_15min")
 
 
 # ---------------------------------------------------------------------------
@@ -531,6 +583,9 @@ def settle_hours(
     soc_start_mwh: float,
     imbalance: ImbalanceParams | None = None,
     real_imbalance_price_eur_mwh=None,
+    real_short_price_eur_mwh=None,
+    real_long_price_eur_mwh=None,
+    actual_demand_15min_mwh=None,
 ) -> tuple[pd.DataFrame, float]:
     """Settle one day hour by hour with the actual prices and demand.
 
@@ -597,34 +652,69 @@ def settle_hours(
         soc_after[h] = soc
         assert not (stored[h] > TOL and dis[h] > TOL), "charge and discharge in the same hour"
 
+    def _resolve_prices(mode: str, p_ref: np.ndarray, p_imb_in, p_short_in, p_long_in, expected_len: int):
+        if mode == "fixed":
+            return (
+                p_ref + (imb.shortage_factor - 1.0) * np.abs(p_ref),
+                p_ref - (1.0 - imb.surplus_factor) * np.abs(p_ref),
+            )
+        if mode == "real_two_price":
+            if p_short_in is None or p_long_in is None:
+                raise ValueError("imbalance mode 'real_two_price' requires real_short_price_eur_mwh and real_long_price_eur_mwh")
+            ps = pd.to_numeric(pd.Series(np.asarray(p_short_in).ravel()), errors="coerce").to_numpy(float)
+            pl = pd.to_numeric(pd.Series(np.asarray(p_long_in).ravel()), errors="coerce").to_numpy(float)
+            if len(ps) != expected_len or len(pl) != expected_len or not (np.isfinite(ps).all() and np.isfinite(pl).all()):
+                raise ValueError(f"real_two_price: missing or non-finite values for {expected_len} intervals")
+            return ps, pl
+        if p_imb_in is None:
+            raise ValueError(f"imbalance mode {mode!r} requires real_imbalance_price_eur_mwh")
+        p_imb = pd.to_numeric(pd.Series(np.asarray(p_imb_in).ravel()), errors="coerce").to_numpy(float)
+        if len(p_imb) != expected_len or not np.isfinite(p_imb).all():
+            raise ValueError(f"real_imbalance_price_eur_mwh: missing or non-finite values for {expected_len} intervals")
+        if mode == "real_single":
+            return p_imb, p_imb
+        if mode == "real_two_price_envelope":
+            return np.maximum(p_ref, p_imb), np.minimum(p_ref, p_imb)
+        raise ValueError(f"unsupported imbalance mode in settle_hours: {mode!r}")
+
     available = q + overflow + dis
-    gap = d_act - available
-    shortage = np.maximum(gap, 0.0)
-    surplus = np.maximum(-gap, 0.0)
+    da_cost = (q + cleared) * p
+
+    if imb.resolution == "hourly":
+        gap = d_act - available
+        shortage = np.maximum(gap, 0.0)
+        surplus = np.maximum(-gap, 0.0)
+        short_price, surplus_price = _resolve_prices(
+            imb.mode, p, real_imbalance_price_eur_mwh, real_short_price_eur_mwh, real_long_price_eur_mwh, n
+        )
+        imb_cost = shortage * short_price - surplus * surplus_price
+        penalty = shortage * (short_price - p) + surplus * (p - surplus_price)
+    else:  # 15min quarter-hour settlement
+        if actual_demand_15min_mwh is None:
+            raise ValueError("imbalance resolution '15min' requires actual_demand_15min_mwh")
+        d15 = pd.to_numeric(pd.Series(np.asarray(actual_demand_15min_mwh).ravel()), errors="coerce").to_numpy(float)
+        if len(d15) != 4 * n or not np.isfinite(d15).all():
+            raise ValueError(f"actual_demand_15min_mwh: missing or non-finite values for {4 * n} quarter-hours")
+        d15_2d = d15.reshape(n, 4)
+        assert np.allclose(d15_2d.sum(axis=1), d_act, atol=1e-3), "15-min demand does not sum to hourly demand"
+        avail_q = np.repeat(available / 4.0, 4)
+        p_q = np.repeat(p, 4)
+        gap_q = d15 - avail_q
+        short_q = np.maximum(gap_q, 0.0)
+        surp_q = np.maximum(-gap_q, 0.0)
+        short_price_q, surplus_price_q = _resolve_prices(
+            imb.mode, p_q, real_imbalance_price_eur_mwh, real_short_price_eur_mwh, real_long_price_eur_mwh, 4 * n
+        )
+        imb_cost = (short_q * short_price_q - surp_q * surplus_price_q).reshape(n, 4).sum(axis=1)
+        penalty = (short_q * (short_price_q - p_q) + surp_q * (p_q - surplus_price_q)).reshape(n, 4).sum(axis=1)
+        shortage = short_q.reshape(n, 4).sum(axis=1)
+        surplus = surp_q.reshape(n, 4).sum(axis=1)
+
     # energy conservation: bought + discharged + shortage - surplus = demand + stored
     lhs = q + cleared + dis + shortage - surplus
     rhs = d_act + stored
-    assert np.allclose(lhs, rhs, atol=1e-6), "energy conservation violated"
+    assert np.allclose(lhs, rhs, atol=1e-3 if imb.resolution == "15min" else 1e-6), "energy conservation violated"
 
-    da_cost = (q + cleared) * p
-    if imb.mode == "fixed":
-        short_price = p + (imb.shortage_factor - 1.0) * np.abs(p)
-        surplus_price = p - (1.0 - imb.surplus_factor) * np.abs(p)
-    else:
-        if real_imbalance_price_eur_mwh is None:
-            raise ValueError(f"imbalance mode {imb.mode!r} requires real_imbalance_price_eur_mwh")
-        p_imb = pd.to_numeric(pd.Series(np.asarray(real_imbalance_price_eur_mwh).ravel()), errors="coerce").to_numpy(float)
-        if len(p_imb) != n or not np.isfinite(p_imb).all():
-            raise ValueError(f"real_imbalance_price_eur_mwh: missing or non-finite values for {n} hours")
-        if imb.mode == "real_single":
-            short_price = p_imb
-            surplus_price = p_imb
-        else:  # real_two_price_envelope
-            short_price = np.maximum(p, p_imb)
-            surplus_price = np.minimum(p, p_imb)
-    imb_cost = shortage * short_price - surplus * surplus_price
-    # Extra cost vs buying/selling the imbalance at the actual day-ahead price p
-    penalty = shortage * (short_price - p) + surplus * (p - surplus_price)
     wear = battery.wear_cost_eur_per_mwh * dis
     total = da_cost + imb_cost + wear
 
@@ -948,16 +1038,37 @@ def plan_day(
 
     # --- settle with actuals ---
     imb_eff = imbalance or ImbalanceParams.from_config()
-    real_imb = None
-    if imb_eff.mode != "fixed":
-        imb_series = load_imbalance_prices()
-        ts = pd.to_datetime(hrs["timestamp_utc"], utc=True)
-        real_imb = ts.map(imb_series).to_numpy(float)
+    if imb_eff.mode == "real_auto":
+        imb_eff = replace(imb_eff, mode="real_two_price" if d < dt.date(2026, 1, 1) else "real_single")
+    ts_h = pd.to_datetime(hrs["timestamp_utc"], utc=True)
+    if imb_eff.resolution == "15min":
+        offsets = [pd.Timedelta(minutes=m) for m in (0, 15, 30, 45)]
+        ts_15 = pd.DatetimeIndex([t + o for t in ts_h for o in offsets])
+        d15 = ts_15.map(load_demand_15min()).to_numpy(float)
+        if not np.isfinite(d15).all():
+            raise ValueError(f"{d}: 15-minute ewz demand missing for some quarter-hours")
+    else:
+        ts_15, d15 = None, None
+    real_imb = real_short = real_long = None
+    if imb_eff.mode == "real_two_price":
+        tbl = load_imbalance_prices_2025_15min() if imb_eff.resolution == "15min" else load_imbalance_prices_2025()
+        idx_t = ts_15 if imb_eff.resolution == "15min" else ts_h
+        real_short = idx_t.map(tbl["short_price_eur_mwh"]).to_numpy(float)
+        real_long = idx_t.map(tbl["long_price_eur_mwh"]).to_numpy(float)
+        if not (np.isfinite(real_short).all() and np.isfinite(real_long).all()):
+            raise ValueError(f"{d}: real 2025 Swissgrid imbalance prices missing for some intervals")
+    elif imb_eff.mode in ("real_single", "real_two_price_envelope"):
+        ser = load_imbalance_prices_15min() if imb_eff.resolution == "15min" else load_imbalance_prices()
+        idx_t = ts_15 if imb_eff.resolution == "15min" else ts_h
+        real_imb = idx_t.map(ser).to_numpy(float)
         if not np.isfinite(real_imb).all():
-            raise ValueError(f"{d}: real Swissgrid imbalance prices missing for some hours")
+            raise ValueError(f"{d}: real 2026 Swissgrid imbalance prices missing for some intervals")
     st, soc_end = settle_hours(hp, hrs["demand_mw"].to_numpy(float), hrs["price_eur_mwh"].to_numpy(float),
                                hrs["eurchf"].to_numpy(float), battery, soc0, imb_eff,
-                               real_imbalance_price_eur_mwh=real_imb)
+                               real_imbalance_price_eur_mwh=real_imb,
+                               real_short_price_eur_mwh=real_short,
+                               real_long_price_eur_mwh=real_long,
+                               actual_demand_15min_mwh=d15)
     if not spec["battery"]:
         assert st["charged_mwh"].abs().sum() == 0 and st["discharged_mwh"].abs().sum() == 0
     st.insert(0, "strategy", name)

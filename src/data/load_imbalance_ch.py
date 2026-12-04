@@ -1,14 +1,17 @@
-"""Swiss real imbalance energy prices (BG-AEP) from Swissgrid.
+"""Swiss real imbalance energy prices from Swissgrid (2025 two-price and 2026 single-price).
 
 Source: https://www.swissgrid.ch/en/home/customers/topics/bgm/balance-energy.html
-Since 1 January 2026, Swissgrid settles imbalances under a single-price system (BG-AEP),
-published monthly as 15-minute XML (and XLSX) files in EURO-cent / kWh (1 ct/kWh = 10 EUR/MWh)
-with explicit timezone-aware ISO-8601 timestamps (+01:00 / +02:00).
+* Until 31 Dec 2025 (2025 zip archive): two-price system with separate 15-minute prices
+  for short balance groups (``BG-short``) and long balance groups (``BG-long``), in
+  EURO-cent / kWh (1 ct/kWh = 10 EUR/MWh).
+* Since 1 Jan 2026 (monthly XML files): single-price system (``BG-AEP``), in
+  EURO-cent / kWh (1 ct/kWh = 10 EUR/MWh) with explicit ISO-8601 offsets (+01:00 / +02:00).
 
-Output: data/processed/imbalance_ch_hourly.parquet with
-    timestamp_utc (start of the hour, UTC),
-    imbalance_price_eur_mwh (mean of the 4 quarter-hours),
-    imbalance_min_eur_mwh, imbalance_max_eur_mwh, n_values
+Outputs:
+* ``data/processed/imbalance_ch_hourly.parquet``      (2026 hourly BG-AEP, unchanged schema)
+* ``data/processed/imbalance_ch_15min.parquet``       (2026 15-min BG-AEP)
+* ``data/processed/imbalance_ch_2025_hourly.parquet`` (2025 hourly BG-short / BG-long)
+* ``data/processed/imbalance_ch_2025_15min.parquet``  (2025 15-min BG-short / BG-long)
 
 Run:  .venv/bin/python -m src.data.load_imbalance_ch [--skip-download] [--force]
 """
@@ -18,6 +21,7 @@ import argparse
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -29,10 +33,18 @@ PAGE_URL = "https://www.swissgrid.ch/en/home/customers/topics/bgm/balance-energy
 XML_PATTERN = re.compile(
     r"https://www\.swissgrid\.ch/dam/[^\"]+/swissgrid-prices-for-imbalance-energy-26\d{4}-26\d{4}\.xml"
 )
+ZIP_2025_PATTERN = re.compile(
+    r"https://www\.swissgrid\.ch/dam/[^\"]+/balance-energy-2025\.zip"
+)
 RAW_DIR = path("raw") / "swissgrid_imbalance"
 OUT_FILE = path("processed") / "imbalance_ch_hourly.parquet"
+OUT_15MIN_FILE = path("processed") / "imbalance_ch_15min.parquet"
+OUT_2025_HOURLY_FILE = path("processed") / "imbalance_ch_2025_hourly.parquet"
+OUT_2025_15MIN_FILE = path("processed") / "imbalance_ch_2025_15min.parquet"
 CHECK_FILE = path("reports") / "data_checks" / "imbalance_ch_hourly.md"
+CHECK_2025_FILE = path("reports") / "data_checks" / "imbalance_ch_2025.md"
 PRICE_CH_FILE = path("processed") / "price_ch_hourly.parquet"
+START_2025_UTC = pd.Timestamp("2025-01-01", tz="Europe/Zurich").tz_convert("UTC")
 START_UTC = pd.Timestamp("2026-01-01", tz="Europe/Zurich").tz_convert("UTC")
 END_UTC_EXCL = pd.Timestamp("2026-11-01", tz="Europe/Zurich").tz_convert("UTC")
 
@@ -90,8 +102,8 @@ def parse_xml_bytes(raw: bytes) -> pd.DataFrame:
     return df[["ts_utc", "imbalance_price_eur_mwh"]]
 
 
-def to_hourly(files: list[Path]) -> tuple[pd.DataFrame, dict]:
-    """Combine monthly XML files into a complete hourly UTC table."""
+def to_15min_and_hourly(files: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Combine 2026 monthly XML files into complete 15-minute and hourly UTC tables."""
     frames = [parse_xml_bytes(f.read_bytes()) for f in files]
     q15 = pd.concat(frames, ignore_index=True)
     n_raw = len(q15)
@@ -102,6 +114,11 @@ def to_hourly(files: list[Path]) -> tuple[pd.DataFrame, dict]:
         "overlap_rows_removed": n_raw - len(q15),
         "null_prices_raw": int(q15["imbalance_price_eur_mwh"].isna().sum()),
     }
+
+    q15_grid = pd.date_range(START_UTC, q15["ts_utc"].max(), freq="15min")
+    df_15 = q15.set_index("ts_utc").reindex(q15_grid)
+    df_15.index.name = "timestamp_utc"
+    df_15 = df_15.reset_index()
 
     q15["timestamp_utc"] = q15["ts_utc"].dt.floor("h")
     hourly = q15.groupby("timestamp_utc").agg(
@@ -119,7 +136,117 @@ def to_hourly(files: list[Path]) -> tuple[pd.DataFrame, dict]:
     hourly = hourly[hourly["timestamp_utc"] >= START_UTC].reset_index(drop=True)
 
     info["incomplete_hours"] = int(((hourly["n_values"] < 4) & (hourly["n_values"] > 0)).sum())
+    return df_15, hourly, info
+
+
+def to_hourly(files: list[Path]) -> tuple[pd.DataFrame, dict]:
+    """Combine monthly XML files into a complete hourly UTC table."""
+    _, hourly, info = to_15min_and_hourly(files)
     return hourly, info
+
+
+def download_2025_zip(force: bool = False, skip_download: bool = False) -> Path:
+    """Download Swissgrid's 2025 balance-energy archive zip into data/raw/swissgrid_imbalance/."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    dest = RAW_DIR / "balance-energy-2025.zip"
+    if skip_download:
+        if not dest.exists():
+            raise FileNotFoundError(f"Cached 2025 archive not found at {dest}; run without --skip-download")
+        return dest
+    if dest.exists() and not force:
+        print("imbalance CH 2025 zip: cache")
+        return dest
+    req = urllib.request.Request(PAGE_URL, headers={"User-Agent": "LimmatEnergieResearch/1.0"})
+    html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "ignore")
+    m = ZIP_2025_PATTERN.search(html)
+    if not m:
+        raise RuntimeError(f"No 2025 balance-energy zip link found on {PAGE_URL}")
+    print("imbalance CH 2025 zip: download")
+    req2 = urllib.request.Request(m.group(0), headers={"User-Agent": "LimmatEnergieResearch/1.0"})
+    dest.write_bytes(urllib.request.urlopen(req2, timeout=60).read())
+    return dest
+
+
+def parse_2025_xml_bytes(raw: bytes) -> pd.DataFrame:
+    """Parse one 2025 Swissgrid XML file into 15-minute rows with BG-short and BG-long (EUR/MWh)."""
+    root = ET.fromstring(raw)
+    series_map: dict[str, pd.Series] = {}
+    for ts in root.findall(".//timeSeries"):
+        title = (ts.findtext("Report_TS_Titel_en") or "").strip()
+        if title not in ("BG-short", "BG-long"):
+            continue
+        unit = (ts.findtext("unit") or "ct/kWh").strip()
+        if unit.lower() != "ct/kwh":
+            raise ValueError(f"Unexpected Swissgrid 2025 unit {unit!r} for {title!r}; expected 'ct/kWh'")
+        times, vals = [], []
+        for dv in ts.findall(".//DATAVALUE"):
+            t_txt, v_txt = dv.findtext("TIME"), dv.findtext("VALUE")
+            if t_txt and v_txt:
+                times.append(t_txt.strip())
+                vals.append(float(v_txt.strip()) * 10.0)  # 1 EURO-cent/kWh = 10 EUR/MWh
+        idx = pd.to_datetime(times, utc=True)
+        series_map[title] = pd.Series(vals, index=idx, name=title)
+    if "BG-short" not in series_map or "BG-long" not in series_map:
+        raise ValueError(f"2025 XML missing BG-short or BG-long; found {sorted(series_map)}")
+    df = pd.DataFrame({
+        "short_price_eur_mwh": series_map["BG-short"],
+        "long_price_eur_mwh": series_map["BG-long"],
+    })
+    df.index.name = "ts_utc"
+    return df.reset_index()
+
+
+def load_2025_tables(zip_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Read all 2025 XML files from the archive into 15-minute and hourly UTC tables."""
+    frames = []
+    with zipfile.ZipFile(zip_path) as zf:
+        xml_names = sorted(n for n in zf.namelist() if n.endswith(".xml"))
+        for name in xml_names:
+            frames.append(parse_2025_xml_bytes(zf.read(name)))
+    q15 = pd.concat(frames, ignore_index=True)
+    n_raw = len(q15)
+    q15 = q15.drop_duplicates("ts_utc").sort_values("ts_utc").reset_index(drop=True)
+    info = {
+        "files": len(xml_names),
+        "raw_15min_rows": n_raw,
+        "overlap_rows_removed": n_raw - len(q15),
+        "short_lt_long_rows": int((q15["short_price_eur_mwh"] < q15["long_price_eur_mwh"] - 1e-9).sum()),
+    }
+
+    q15_grid = pd.date_range(START_2025_UTC, START_UTC - pd.Timedelta(minutes=15), freq="15min")
+    df_15 = q15.set_index("ts_utc").reindex(q15_grid)
+    df_15.index.name = "timestamp_utc"
+    df_15 = df_15.reset_index()
+
+    q15["timestamp_utc"] = q15["ts_utc"].dt.floor("h")
+    hourly = q15.groupby("timestamp_utc").agg(
+        short_price_eur_mwh=("short_price_eur_mwh", "mean"),
+        long_price_eur_mwh=("long_price_eur_mwh", "mean"),
+        n_values=("short_price_eur_mwh", "count"),
+    )
+    h_grid = pd.date_range(START_2025_UTC, START_UTC - pd.Timedelta(hours=1), freq="h")
+    hourly = hourly.reindex(h_grid)
+    hourly.index.name = "timestamp_utc"
+    hourly["n_values"] = hourly["n_values"].fillna(0).astype(int)
+    hourly = hourly.reset_index()
+    info["incomplete_hours"] = int(((hourly["n_values"] < 4) & (hourly["n_values"] > 0)).sum())
+    return df_15, hourly, info
+
+
+def write_check_2025(df_15: pd.DataFrame, hourly: pd.DataFrame, info: dict) -> None:
+    CHECK_2025_FILE.parent.mkdir(parents=True, exist_ok=True)
+    oct_dec = df_15[df_15["timestamp_utc"] >= pd.Timestamp("2025-10-01", tz="Europe/Zurich").tz_convert("UTC")]
+    lines = [
+        "# Check: imbalance_ch_2025 (Swissgrid 2025 two-price BG-short / BG-long)",
+        "",
+        f"- source: {PAGE_URL} (balance-energy-2025.zip, {info['files']} monthly XML files, EURO-cent/kWh x 10 = EUR/MWh)",
+        f"- 15-min rows: {len(df_15)} (missing in 2025: {int(df_15['short_price_eur_mwh'].isna().sum())}; missing in Oct-Dec 2025: {int(oct_dec['short_price_eur_mwh'].isna().sum())})",
+        f"- hourly rows: {len(hourly)} (incomplete hours <4 quarters: {info['incomplete_hours']})",
+        f"- rows with BG-short < BG-long: {info['short_lt_long_rows']}",
+        f"- Oct-Dec 2025 mean BG-short: {oct_dec['short_price_eur_mwh'].mean():.2f} EUR/MWh, mean BG-long: {oct_dec['long_price_eur_mwh'].mean():.2f} EUR/MWh",
+        "",
+    ]
+    CHECK_2025_FILE.write_text("\n".join(lines), encoding="utf-8")
 
 
 def compute_spread_stats(imb: pd.DataFrame, da: pd.DataFrame) -> pd.DataFrame:
@@ -211,17 +338,25 @@ def write_check(df: pd.DataFrame, info: dict) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Download and process Swissgrid 2026 imbalance prices.")
-    ap.add_argument("--skip-download", action="store_true", help="use cached XML files only")
-    ap.add_argument("--force", action="store_true", help="re-download cached XML files")
+    ap = argparse.ArgumentParser(description="Download and process Swissgrid 2025 & 2026 imbalance prices.")
+    ap.add_argument("--skip-download", action="store_true", help="use cached XML/zip files only")
+    ap.add_argument("--force", action="store_true", help="re-download cached XML/zip files")
     args = ap.parse_args()
 
     files = download(force=args.force, skip_download=args.skip_download)
-    hourly, info = to_hourly(files)
+    df_15, hourly, info = to_15min_and_hourly(files)
     OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     hourly.to_parquet(OUT_FILE, index=False)
+    df_15.to_parquet(OUT_15MIN_FILE, index=False)
     write_check(hourly, info)
-    print(f"Wrote {OUT_FILE} ({len(hourly)} rows) and {CHECK_FILE}")
+    print(f"Wrote {OUT_FILE} ({len(hourly)} rows), {OUT_15MIN_FILE} ({len(df_15)} rows) and {CHECK_FILE}")
+
+    zip_2025 = download_2025_zip(force=args.force, skip_download=args.skip_download)
+    df_2025_15, df_2025_h, info_2025 = load_2025_tables(zip_2025)
+    df_2025_15.to_parquet(OUT_2025_15MIN_FILE, index=False)
+    df_2025_h.to_parquet(OUT_2025_HOURLY_FILE, index=False)
+    write_check_2025(df_2025_15, df_2025_h, info_2025)
+    print(f"Wrote {OUT_2025_HOURLY_FILE} ({len(df_2025_h)} rows), {OUT_2025_15MIN_FILE} ({len(df_2025_15)} rows) and {CHECK_2025_FILE}")
 
 
 if __name__ == "__main__":
