@@ -27,8 +27,11 @@ COPY reports/ ./reports/
 COPY docs/ ./docs/
 COPY --from=web-builder /app/web/dist ./web/dist
 
-ENV PYTHONUNBUFFERED=1
-ENV PORT=8000
-EXPOSE 8000
+# Hugging Face Spaces runs containers as UID 1000; ensure live cache/log dir is writable
+RUN mkdir -p /app/data/live && chmod -R 777 /app/data/live
 
-CMD ["sh", "-c", "uvicorn api.server:app --host 0.0.0.0 --port ${PORT:-8000}"]
+ENV PYTHONUNBUFFERED=1
+ENV PORT=7860
+EXPOSE 7860
+
+CMD ["sh", "-c", "uvicorn api.server:app --host 0.0.0.0 --port ${PORT:-7860}"]
