@@ -1,0 +1,12 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+data/raw
+data/live
+notebooks
+tests
+web/node_modules
+web/dist
+reports/Project_Handover_Report.pdf

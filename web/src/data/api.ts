@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { BatterySettings, DayPlan, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, ModelsOverview, MonthResult } from "./types";
 
 const DATA = `${import.meta.env.BASE_URL}data`;
+const API = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -36,7 +37,7 @@ export const useApiHealth = () =>
   useQuery({
     queryKey: ["api-health"],
     queryFn: async () => {
-      const res = await fetch("/api/health");
+      const res = await fetch(`${API}/api/health`);
       if (!res.ok) throw new Error("down");
       return true;
     },
@@ -48,7 +49,7 @@ export const useApiHealth = () =>
 export const useCustomPlan = (date: string | undefined, battery: BatterySettings, enabled: boolean) =>
   useQuery({
     queryKey: ["plan", date, battery],
-    queryFn: () => postJson<DayPlan>("/api/plan", { date, battery }),
+    queryFn: () => postJson<DayPlan>(`${API}/api/plan`, { date, battery }),
     enabled: enabled && !!date,
     staleTime: Infinity,
     retry: false,
@@ -56,17 +57,17 @@ export const useCustomPlan = (date: string | undefined, battery: BatterySettings
   });
 
 /** Plans and settles one whole month with this battery ("YYYY-MM"; omitted = the test month). */
-export const runMonth = (battery: BatterySettings, month?: string) => postJson<MonthResult>("/api/month", { battery, ...(month ? { month } : {}) });
+export const runMonth = (battery: BatterySettings, month?: string) => postJson<MonthResult>(`${API}/api/month`, { battery, ...(month ? { month } : {}) });
 /** Months a battery can be replayed on, oldest first. */
 export const useMonths = (enabled: boolean) =>
-  useQuery({ queryKey: ["months"], queryFn: () => getJson<{ months: string[] }>("/api/months"), enabled, retry: false, staleTime: Infinity });
+  useQuery({ queryKey: ["months"], queryFn: () => getJson<{ months: string[] }>(`${API}/api/months`), enabled, retry: false, staleTime: Infinity });
 
 // ---- Plan live: tomorrow from today's data (needs the planning service) ----
-export const getLiveStatus = () => getJson<LiveStatus>("/api/live/status");
+export const getLiveStatus = () => getJson<LiveStatus>(`${API}/api/live/status`);
 /** Downloads today's data. Slow: one to three minutes. */
-export const refreshLive = (force = false) => postJson<LiveStatus>("/api/live/refresh", { force });
-export const planLive = (req: LivePlanRequest) => postJson<LivePlan>("/api/live/plan", req);
-export const getLiveLog = () => getJson<LiveLogEntry[]>("/api/live/log");
+export const refreshLive = (force = false) => postJson<LiveStatus>(`${API}/api/live/refresh`, { force });
+export const planLive = (req: LivePlanRequest) => postJson<LivePlan>(`${API}/api/live/plan`, req);
+export const getLiveLog = () => getJson<LiveLogEntry[]>(`${API}/api/live/log`);
 
 export const useLiveStatus = (enabled: boolean) => useQuery({ queryKey: ["live-status"], queryFn: getLiveStatus, enabled, retry: false, staleTime: 60000 });
 export const useLivePlan = (req: LivePlanRequest | null, enabled: boolean) =>
@@ -74,12 +75,12 @@ export const useLivePlan = (req: LivePlanRequest | null, enabled: boolean) =>
 export const useLiveLog = (enabled: boolean) => useQuery({ queryKey: ["live-log"], queryFn: getLiveLog, enabled, retry: false, staleTime: 60000 });
 
 // ---- monthly rolling-window retraining ----
-export const startRetrain = (force = false, retune: boolean | null = null) => postJson<ModelsOverview>("/api/live/retrain", { force, retune });
+export const startRetrain = (force = false, retune: boolean | null = null) => postJson<ModelsOverview>(`${API}/api/live/retrain`, { force, retune });
 /** Model versions and update log; polls every 3 s while an update runs. */
 export const useModelsOverview = (enabled: boolean) =>
   useQuery({
     queryKey: ["live-models"],
-    queryFn: () => getJson<ModelsOverview>("/api/live/models"),
+    queryFn: () => getJson<ModelsOverview>(`${API}/api/live/models`),
     enabled,
     retry: false,
     refetchInterval: (q) => (q.state.data?.status.running ? 3000 : 60000),

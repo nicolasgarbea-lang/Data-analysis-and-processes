@@ -33,9 +33,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.backtest import run_backtest as rb
+from src.config import ROOT
 from src.export import export_web as ex
 
 
@@ -111,8 +113,10 @@ def _warm_months() -> None:
 
 
 app = FastAPI(title="Limmat Energie day-ahead planning API", lifespan=_lifespan)
+_extra_origins = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=_extra_origins,
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
@@ -332,3 +336,9 @@ def live_log() -> JSONResponse:
     from src.live import plan as lp
     tables, _, _ = _live_tables(refresh_if_missing=False)
     return JSONResponse(lp.read_log(tables))
+
+
+# Serve the built React frontend when web/dist exists (single-origin production deploy).
+_WEB_DIST = ROOT / "web" / "dist"
+if (_WEB_DIST / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=str(_WEB_DIST), html=True), name="web")

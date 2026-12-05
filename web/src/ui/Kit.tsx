@@ -118,11 +118,18 @@ export function ErrorLine({ children }: { children: ReactNode }) {
 
 /** Shown when the Python planning service is not running. */
 export function Offline() {
+  const isLocal = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
   return (
     <div className="panel offline">
       <h2>The planning service is not running</h2>
-      <p>Start it in the project folder. This page reconnects by itself.</p>
-      <StartCommands />
+      {isLocal ? (
+        <>
+          <p>Start it in the project folder. This page reconnects by itself.</p>
+          <StartCommands />
+        </>
+      ) : (
+        <p>The backend service is starting up or temporarily unavailable. This page reconnects automatically every 15 seconds.</p>
+      )}
     </div>
   );
 }

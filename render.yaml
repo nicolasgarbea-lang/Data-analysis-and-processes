@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: limmat-energie-day-ahead
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8000"

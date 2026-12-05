@@ -724,7 +724,10 @@ ML forecast loses less than random noise of the same size, probably because more
 |---|---|---|---|
 | imbalance factors 1.1/0.9 (shortage/surplus) | 135,998 | 90,517 | 45,481 |
 | imbalance factors 1.2/0.8 (shortage/surplus) | 226,499 | 181,033 | 45,466 |
+| imbalance factors 1.3/0.7 (shortage/surplus) | 317,001 | 271,550 | 45,451 |
+| imbalance factors 1.4/0.6 (shortage/surplus) | 407,502 | 362,067 | 45,436 |
 | imbalance factors 1.5/0.5 (shortage/surplus) | 498,004 | 452,584 | 45,420 |
+| imbalance factors 1.6/0.4 (shortage/surplus) | 588,506 | 543,100 | 45,405 |
 | charge limit factor 0.7 |  |  | 12,315 (charge cleared 21 %) |
 | charge limit factor 0.8 |  |  | 43,667 (charge cleared 65 %) |
 | charge limit factor 0.9 |  |  | 45,466 (charge cleared 98 %) |
