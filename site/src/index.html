@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limmat AG: the difficult choice of an energy distributor</title>
+<meta name="description" content="How Limmat AG buys tomorrow's electricity for Zurich before 11:00, and what better forecasts saved: CHF 4.2 M in 13 months.">
+<style>__CSS__</style>
+</head>
+<body>
+<!-- Layer order (z-index): canvas 0, bloom 0, grain+vignette 1, callouts 2, panels 3, chrome 5, progress bar 6 -->
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="bloom" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<div class="bar" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Limmat AG <small>Day-ahead planning · Group 8</small></div>
+  <div class="status"><span class="long">Backtest Oct 2025 to Oct 2026 · </span>saved <b>CHF 4.2 M</b></div>
+</header>
+
+<nav aria-label="Chapters"><ol class="rail" id="rail"><span class="fill" id="railfill"></span></ol></nav>
+
+<div class="callouts" id="callouts" aria-hidden="true"></div>
+
+<!-- PANELS
+     One <section data-ch="scene-id"> per scene. Scenes with beats: one section per beat, data-beat="0", "1", ...
+     Position classes: (default) bottom-left | center | center low | right | top | wide
+     data-scramble on a heading = letter-decode on entry.
+     Components (mix inside any panel): .stats .card .rows .quote .media .code .chips .source .fine
+     Images and video: src="asset:<file>" (file in template/assets/, inlined by build.py). -->
+<main class="panels" id="panels">
+
+  <section class="panel center low" data-ch="hero">
+    <p class="step">Limmat AG · Business Analytics &amp; Data Science Applications · HSG</p>
+    <h1 data-scramble>The difficult choice of an energy distributor</h1>
+    <p>Every morning Limmat AG buys tomorrow's electricity for Zurich, before it knows the price or the demand. We built the forecasts and the plan behind those bids.</p>
+    <div class="scrollcue"><i></i>Scroll, or press the down arrow</div>
+  </section>
+
+  <section class="panel" data-ch="price">
+    <p class="step">Motivation</p>
+    <h2 data-scramble>Swiss power peaked at 488 €/MWh in August 2022</h2>
+    <p>The monthly day-ahead price rose from about 40 €/MWh in 2019 to its 2022 peak. In October 2026 it still averaged 222.</p>
+    <div class="stats">
+      <div><b class="accent">488</b><span>€/MWh, peak month, Aug 2022</span></div>
+      <div><b>222</b><span>€/MWh, Oct 2026</span></div>
+    </div>
+    <p class="fine">Swiss day-ahead price, monthly mean, Jan 2019 to Oct 2026.</p>
+  </section>
+
+  <section class="panel" data-ch="swing">
+    <p class="step">Motivation</p>
+    <h2 data-scramble>Prices swing 5.5 times more within a day than in 2019</h2>
+    <p>The gap between a day's cheapest and dearest hour averaged 20 €/MWh in 2019 and 110 €/MWh in 2026. On 11 October 2026 it ran from 45 to 239.</p>
+    <div class="stats">
+      <div><b>20 → 110</b><span>€/MWh daily swing, 2019 → 2026</span></div>
+      <div><b>303 h</b><span>of negative prices in 2025</span></div>
+    </div>
+  </section>
+
+  <section class="panel" data-ch="grid">
+    <p class="step">Market</p>
+    <h2 data-scramble>Limmat AG buys for Zurich's homes through Swissgrid</h2>
+    <p>Power flows from producers over the national grid to Limmat AG, the distributor, and over its local grid to homes.</p>
+    <ul class="rows">
+      <li><span class="d">1 Producers</span><span>Hydro, solar and imports</span></li>
+      <li><span class="d">2 Swissgrid</span><span>National grid operator (TSO)</span></li>
+      <li class="accent"><span class="d">3 Limmat AG</span><span>Distributor (DSO), Zurich</span></li>
+      <li><span class="d">4 Homes</span><span>Local grid</span></li>
+    </ul>
+  </section>
+
+  <section class="panel" data-ch="gate">
+    <p class="step">Market</p>
+    <h2 data-scramble>All 24 bids for tomorrow close at 11:00</h2>
+    <p>Limmat AG submits sealed bids for every hour of the next day without knowing the price, the others' bids or its own demand.</p>
+    <ul class="rows">
+      <li class="accent"><span class="d">11:00</span><span>Sealed bids for every hour of tomorrow</span></li>
+      <li><span class="d">11:10</span><span>One price per hour</span></li>
+      <li><span class="d">Next day</span><span>Misses billed per 15 minutes</span></li>
+    </ul>
+  </section>
+
+  <section class="panel" data-ch="pipeline">
+    <p class="step">Pipeline</p>
+    <h2 data-scramble>Two forecasts and one optimiser turn data into bids</h2>
+    <p>A demand model and a price model, both LightGBM plus ridge and retrained monthly, feed a battery optimiser that writes the bid list.</p>
+    <ul class="rows">
+      <li><span class="d">08:00</span><span>210 MWh · battery −17</span></li>
+      <li class="accent"><span class="d">13:00</span><span>261 MWh · battery +20</span></li>
+      <li><span class="d">19:00</span><span>276 MWh · battery −15</span></li>
+    </ul>
+    <p class="fine">Excerpt of one day's bid list. Inputs: load, weather, holidays, prices, gas, CO₂.</p>
+  </section>
+
+  <section class="panel" data-ch="drivers">
+    <p class="step">Demand model</p>
+    <h2 data-scramble>Past demand carries the forecast</h2>
+    <p>Taking a group of inputs away shows what it is worth. Without past load the error grows by 47.2 MW; electric cars, events and football add nothing.</p>
+    <div class="stats">
+      <div><b class="mono accent" data-live="drv">47.2</b><span>MW more error without past demand</span></div>
+      <div><b>12.3</b><span>MW without weekday</span></div>
+      <div><b>9.5</b><span>MW without holidays</span></div>
+    </div>
+    <p class="fine">Permutation importance: increase in mean absolute error, MW.</p>
+  </section>
+
+  <section class="panel" data-ch="demandday">
+    <p class="step">Demand model</p>
+    <h2 data-scramble>October forecasts missed real demand by 1.1 %</h2>
+    <p>The forecast is made at 10:00, locked into the bid at 11:00 and checked against the next day. Over October 2026 it missed by 3.34 MW on average.</p>
+    <div class="stats">
+      <div><b class="accent">3.34</b><span>MW mean error, Oct 2026</span></div>
+      <div><b>9.58</b><span>MW with the naive rule</span></div>
+    </div>
+    <p class="fine">Example day Mon 12 Oct 2026. Limits: load data arrives about 1.5 days late, and the model is weaker after holidays.</p>
+  </section>
+
+  <section class="panel" data-ch="pricechange">
+    <p class="step">Price model</p>
+    <h2 data-scramble>Predicting the change cuts the error from 41.0 to 12.6</h2>
+    <p>Instead of the price level, the model predicts how each 4-hour block moves against today's price. Today's price, the calendar and Zurich weather carry most of the signal.</p>
+    <div class="stats">
+      <div><b>41.0</b><span>€/MWh error on the level</span></div>
+      <div><b class="accent">12.6</b><span>€/MWh error on the change</span></div>
+    </div>
+    <p class="fine">LightGBM, 3 seeds + 35 % ridge, refit weekly. Weak at unseen price levels, sudden jumps and extreme spikes.</p>
+  </section>
+
+  <section class="panel" data-ch="battery">
+    <p class="step">Savings</p>
+    <h2 data-scramble>The battery charges at 45 € and covers the 19:00 peak</h2>
+    <p>On Sunday 11 October 2026 the plan filled the battery in the midday price dip and emptied it into the 08:00 and 19:00 peaks.</p>
+    <div class="stats">
+      <div><b>20 MW</b><span>in / out</span></div>
+      <div><b>4–36</b><span>MWh charge range</span></div>
+      <div><b>90 %</b><span>round trip</span></div>
+    </div>
+    <p class="fine">Fictional 20 MW / 40 MWh battery, one cycle per day.</p>
+  </section>
+
+  <section class="panel" data-ch="savings">
+    <p class="step">Savings</p>
+    <h2 data-scramble>Forecasts and battery saved CHF 4.2 M in 13 months</h2>
+    <p>Compared with naive planning, settled at real Swissgrid imbalance prices from October 2025 to October 2026.</p>
+    <div class="stats">
+      <div><b class="mono" data-live="save">0.00</b><span>CHF M saved, cumulative</span></div>
+      <div><b>3.47</b><span>CHF M from forecasts</span></div>
+      <div><b class="accent">0.74</b><span>CHF M from the battery</span></div>
+    </div>
+    <p class="fine">Real Swissgrid imbalance prices · fictional 20 MW / 40 MWh battery · test month Oct 2026: CHF 171,348.</p>
+  </section>
+
+  <section class="panel center low" data-ch="end">
+    <p class="step">Next: the live demo</p>
+    <h1 data-scramble>Forecasting before 11:00 saved CHF&nbsp;4.2&nbsp;M</h1>
+    <p>Limmat AG cannot see tomorrow, but with these forecasts it can bid as if it almost could.</p>
+    <p class="credits">Group 8 · Filippo, Nicolas, Lorik, Nicola · Business Analytics &amp; Data Science Applications, HSG, HS 2026</p>
+  </section>
+</main>
+
+<div class="hud" aria-hidden="true">
+  <span class="hud-tick"><i></i><i></i></span>
+  <div><div class="hud-num" id="hudnum"></div><div class="hud-lab" id="hudlab"></div></div>
+</div>
+<div class="cue" aria-hidden="true"><span class="hint"><kbd>↑</kbd> <kbd>↓</kbd> to step</span><span class="count" id="count"></span></div>
+
+<div id="track"></div>
+
+<script>__THREE__</script>
+<script>__APP__</script>
+</body>
+</html>
