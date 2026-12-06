@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { BatterySettings, DayPlan, LiveLogEntry, LivePlan, LivePlanRequest, LiveStatus, Meta, ModelsOverview, MonthResult } from "./types";
 
 const DATA = `${import.meta.env.BASE_URL}data`;
@@ -27,10 +27,17 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 const forever = { staleTime: Infinity, gcTime: Infinity } as const;
+const cached10m = { staleTime: Infinity, gcTime: 10 * 60_000 } as const;
 
-export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => getJson<Meta>(`${DATA}/meta.json`), ...forever });
+export const fetchMeta = () => getJson<Meta>(`${DATA}/meta.json`);
+export const fetchDay = (date: string) => getJson<DayPlan>(`${DATA}/days/${date}.json`);
+export const fetchCustomPlan = (date: string, battery: BatterySettings) => postJson<DayPlan>(`${API}/api/plan`, { date, battery });
+export const fetchMonths = () => getJson<{ months: string[] }>(`${API}/api/months`);
+export const fetchModelsOverview = () => getJson<ModelsOverview>(`${API}/api/live/models`);
+
+export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: fetchMeta, ...forever });
 export const useDay = (date: string | undefined) =>
-  useQuery({ queryKey: ["day", date], queryFn: () => getJson<DayPlan>(`${DATA}/days/${date}.json`), enabled: !!date, ...forever, placeholderData: (prev) => prev });
+  useQuery({ queryKey: ["day", date], queryFn: () => fetchDay(date!), enabled: !!date, ...cached10m, placeholderData: (prev) => prev });
 
 /** Is the Python planning service running? Checked once, then every 15 s while it is down. */
 export const useApiHealth = () =>
@@ -49,9 +56,9 @@ export const useApiHealth = () =>
 export const useCustomPlan = (date: string | undefined, battery: BatterySettings, enabled: boolean) =>
   useQuery({
     queryKey: ["plan", date, battery],
-    queryFn: () => postJson<DayPlan>(`${API}/api/plan`, { date, battery }),
+    queryFn: () => fetchCustomPlan(date!, battery),
     enabled: enabled && !!date,
-    staleTime: Infinity,
+    ...cached10m,
     retry: false,
     placeholderData: (prev) => prev,
   });
@@ -60,7 +67,7 @@ export const useCustomPlan = (date: string | undefined, battery: BatterySettings
 export const runMonth = (battery: BatterySettings, month?: string) => postJson<MonthResult>(`${API}/api/month`, { battery, ...(month ? { month } : {}) });
 /** Months a battery can be replayed on, oldest first. */
 export const useMonths = (enabled: boolean) =>
-  useQuery({ queryKey: ["months"], queryFn: () => getJson<{ months: string[] }>(`${API}/api/months`), enabled, retry: false, staleTime: Infinity });
+  useQuery({ queryKey: ["months"], queryFn: fetchMonths, enabled, retry: false, ...forever });
 
 // ---- Plan live: tomorrow from today's data (needs the planning service) ----
 export const getLiveStatus = () => getJson<LiveStatus>(`${API}/api/live/status`);
@@ -76,12 +83,63 @@ export const useLiveLog = (enabled: boolean) => useQuery({ queryKey: ["live-log"
 
 // ---- monthly rolling-window retraining ----
 export const startRetrain = (force = false, retune: boolean | null = null) => postJson<ModelsOverview>(`${API}/api/live/retrain`, { force, retune });
-/** Model versions and update log; polls every 3 s while an update runs. */
+/** Model versions and update log; polls every 3 s while an update runs, idle otherwise. */
 export const useModelsOverview = (enabled: boolean) =>
   useQuery({
     queryKey: ["live-models"],
-    queryFn: () => getJson<ModelsOverview>(`${API}/api/live/models`),
+    queryFn: fetchModelsOverview,
     enabled,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.status.running ? 3000 : 60000),
+    staleTime: 60000,
+    refetchInterval: (q) => (q.state.data?.status.running ? 3000 : false),
   });
+
+// ---- Prefetch helpers (called on link/button hover for instant transitions) ----
+
+export function prefetchDay(qc: QueryClient, date: string, battery?: BatterySettings) {
+  qc.prefetchQuery({ queryKey: ["day", date], queryFn: () => fetchDay(date), ...cached10m });
+  if (battery && qc.getQueryData(["api-health"]) === true) {
+    qc.prefetchQuery({ queryKey: ["plan", date, battery], queryFn: () => fetchCustomPlan(date, battery), ...cached10m });
+  }
+}
+
+export function prefetchPredictData(qc: QueryClient) {
+  if (qc.getQueryData(["api-health"]) !== true) return;
+  qc.prefetchQuery({ queryKey: ["live-status"], queryFn: getLiveStatus, staleTime: 60000 });
+  qc.prefetchQuery({ queryKey: ["live-log"], queryFn: getLiveLog, staleTime: 60000 });
+  qc.prefetchQuery({ queryKey: ["live-models"], queryFn: fetchModelsOverview, staleTime: 60000 });
+}
+
+export function prefetchInvestData(qc: QueryClient, date?: string) {
+  const meta = qc.getQueryData<Meta>(["meta"]);
+  const target = date ?? meta?.days.find((d) => d.split === "test")?.date ?? meta?.days[0]?.date;
+  if (qc.getQueryData(["api-health"]) === true) {
+    qc.prefetchQuery({ queryKey: ["months"], queryFn: fetchMonths, ...forever });
+  }
+  if (target) prefetchDay(qc, target, meta?.battery);
+}
+
+/** Keeps inactive cached day/plan/month entries bounded so long sessions stay light on RAM. */
+const EVICTABLE_KEYS = new Set(["day", "plan", "month", "live-plan"]);
+const MAX_INACTIVE_ENTRIES = 48;
+
+export function attachCacheCleaner(qc: QueryClient) {
+  const cache = qc.getQueryCache();
+  let scheduled = false;
+  return cache.subscribe((ev) => {
+    if (ev.type !== "added" && ev.type !== "updated") return;
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      const inactive = cache
+        .getAll()
+        .filter((q) => EVICTABLE_KEYS.has(String(q.queryKey[0])) && q.getObserversCount() === 0 && q.state.fetchStatus === "idle");
+      if (inactive.length <= MAX_INACTIVE_ENTRIES) return;
+      inactive.sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt);
+      for (const q of inactive.slice(0, inactive.length - MAX_INACTIVE_ENTRIES)) {
+        cache.remove(q);
+      }
+    });
+  });
+}

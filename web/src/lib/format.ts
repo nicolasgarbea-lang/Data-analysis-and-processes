@@ -32,3 +32,6 @@ export const addDays = (iso: string, n: number) => {
 /** "12–16 and 20–24" */
 export const listAnd = (items: string[]) =>
   items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/** A 4-hour block label as clock hours: "00–04" -> "00:00–04:00". */
+export const blockHours = (label: string) => label.replace(/^(\d{2})–(\d{2})$/, "$1:00–$2:00");

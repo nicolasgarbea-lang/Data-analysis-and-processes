@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { scaleLinear } from "d3-scale";
 import type { DayPlan, Option } from "../data/types";
 import { dec1, int } from "../lib/format";
@@ -43,42 +43,46 @@ function stepPath(values: (number | null)[], x: (i: number) => number, y: (v: nu
  * the decision per block, the price, and what the battery does each hour.
  * Forecasts are drawn in colour, what really happened in thin dark ink.
  */
-export function DayRail({ plan, showActual = true }: { plan: DayPlan; showActual?: boolean }) {
+export const DayRail = memo(function DayRail({ plan, showActual = true }: { plan: DayPlan; showActual?: boolean }) {
   const [ref, width] = useWidth<HTMLDivElement>(1100);
   const [hover, setHover] = useState<number | null>(null);
   const n = plan.hours.length;
   const inner = Math.max(width - GUTTER - RIGHT, 200);
-  const x = (i: number) => GUTTER + (i / n) * inner;
   const bw = inner / n;
-
-  const spans = useMemo(() => {
-    const out: { block: number; from: number; to: number }[] = [];
-    plan.hours.forEach((h, i) => {
-      const last = out[out.length - 1];
-      if (last && last.block === h.block) last.to = i + 1;
-      else out.push({ block: h.block, from: i, to: i + 1 });
-    });
-    return out;
-  }, [plan]);
 
   const top = { tiles: HEIGHT.axis, price: HEIGHT.axis + HEIGHT.tiles + GAP, battery: HEIGHT.axis + HEIGHT.tiles + HEIGHT.price + 2 * GAP };
   const total = top.battery + HEIGHT.battery + 6;
 
-  // price
-  const priceVals = plan.hours.flatMap((h) => [h.price_fc ?? NaN, showActual ? h.price_actual : NaN]).filter(isFinite);
-  const bandVals = plan.blocks.flatMap((b) => [b.price_q10 ?? NaN, b.price_q90 ?? NaN]).filter(isFinite);
-  const pLo = Math.min(0, ...priceVals, ...bandVals);
-  const pHi = Math.max(...priceVals, ...bandVals) * 1.05;
-  const yP = scaleLinear().domain([pLo, pHi]).range([top.price + HEIGHT.price, top.price + 14]);
+  const geom = useMemo(() => {
+    const x = (i: number) => GUTTER + (i / n) * inner;
+    const spans: { block: number; from: number; to: number }[] = [];
+    plan.hours.forEach((h, i) => {
+      const last = spans[spans.length - 1];
+      if (last && last.block === h.block) last.to = i + 1;
+      else spans.push({ block: h.block, from: i, to: i + 1 });
+    });
 
-  // battery: energy in each hour, stored above the line, used below
-  const pMax = Math.max(plan.battery.power_mw, ...plan.hours.map((h) => Math.max(h.charge_bid_mwh, h.planned_discharge_mwh)));
-  const yB = scaleLinear().domain([-pMax, pMax]).range([top.battery + HEIGHT.battery, top.battery + 8]);
+    const priceVals = plan.hours.flatMap((h) => [h.price_fc ?? NaN, showActual ? h.price_actual : NaN]).filter(isFinite);
+    const bandVals = plan.blocks.flatMap((b) => [b.price_q10 ?? NaN, b.price_q90 ?? NaN]).filter(isFinite);
+    const pLo = Math.min(0, ...priceVals, ...bandVals);
+    const pHi = Math.max(...priceVals, ...bandVals) * 1.05;
+    const yP = scaleLinear().domain([pLo, pHi]).range([top.price + HEIGHT.price, top.price + 14]);
+    const pTicks = niceTicks(pLo, pHi, 3);
+    const fcPath = stepPath(plan.hours.map((r) => r.price_fc), x, yP);
+    const actualPath = showActual ? stepPath(plan.hours.map((r) => r.price_actual), x, yP) : "";
+
+    const pMax = Math.max(plan.battery.power_mw, ...plan.hours.map((h) => Math.max(h.charge_bid_mwh, h.planned_discharge_mwh)));
+    const yB = scaleLinear().domain([-pMax, pMax]).range([top.battery + HEIGHT.battery, top.battery + 8]);
+    return { x, spans, yP, pTicks, fcPath, actualPath, pMax, yB };
+  }, [plan, showActual, n, inner, top.price, top.battery]);
+
+  const { x, spans, yP, pTicks, fcPath, actualPath, pMax, yB } = geom;
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const i = Math.floor(((e.clientX - rect.left - GUTTER) / inner) * n);
-    setHover(i >= 0 && i < n ? i : null);
+    const next = i >= 0 && i < n ? i : null;
+    setHover((prev) => (prev === next ? prev : next));
   };
   const h = hover != null ? plan.hours[hover] : null;
   const readoutLeft = hover != null ? (x(hover + 0.5) > width * 0.62 ? x(hover) - 212 : x(hover + 1) + 12) : 0;
@@ -142,7 +146,7 @@ export function DayRail({ plan, showActual = true }: { plan: DayPlan; showActual
 
         {/* price */}
         {label(top.price, "Price", "EUR per MWh")}
-        {niceTicks(pLo, pHi, 3).map((t) => (
+        {pTicks.map((t) => (
           <g key={t}>
             <line x1={GUTTER} x2={GUTTER + inner} y1={yP(t)} y2={yP(t)} stroke="var(--rule-soft)" />
             <text x={GUTTER - 8} y={yP(t) + 4} textAnchor="end">
@@ -155,8 +159,8 @@ export function DayRail({ plan, showActual = true }: { plan: DayPlan; showActual
           if (b.price_q10 == null || b.price_q90 == null) return null;
           return <rect key={s.block} x={x(s.from)} width={x(s.to) - x(s.from)} y={yP(b.price_q90)} height={Math.max(yP(b.price_q10) - yP(b.price_q90), 0)} fill="var(--price-tint)" />;
         })}
-        <path d={stepPath(plan.hours.map((r) => r.price_fc), x, yP)} fill="none" stroke="var(--price)" strokeWidth={2.25} strokeLinejoin="round" />
-        {showActual && <path d={stepPath(plan.hours.map((r) => r.price_actual), x, yP)} fill="none" stroke="var(--ink)" strokeWidth={1.25} />}
+        <path d={fcPath} fill="none" stroke="var(--price)" strokeWidth={2.25} strokeLinejoin="round" />
+        {showActual && <path d={actualPath} fill="none" stroke="var(--ink)" strokeWidth={1.25} />}
 
         {/* battery */}
         {label(top.battery, "Battery", "MWh per hour")}
@@ -223,9 +227,9 @@ export function DayRail({ plan, showActual = true }: { plan: DayPlan; showActual
       )}
     </div>
   );
-}
+});
 
-export function RailLegend({ showActual }: { showActual: boolean }) {
+export const RailLegend = memo(function RailLegend({ showActual }: { showActual: boolean }) {
   return (
     <div className="legend" aria-hidden="true">
       <span>
@@ -252,4 +256,4 @@ export function RailLegend({ showActual }: { showActual: boolean }) {
       )}
     </div>
   );
-}
+});

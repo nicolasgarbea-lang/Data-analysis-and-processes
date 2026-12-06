@@ -23,6 +23,8 @@ Invalid input -> HTTP 422 with ``{"detail": "<readable message>"}``.
 from __future__ import annotations
 
 import datetime as dt
+import gc
+import json
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -32,6 +34,7 @@ from src.config import load_config
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -110,6 +113,21 @@ def _warm_months() -> None:
             _month_cached(key, m)
         except Exception:  # noqa: BLE001 - warming is best effort; a real request reports the error
             pass
+    gc.collect()
+
+
+class _GZipUnlessSSE:
+    """Compress responses >= 500 B, skipping Server-Sent Events so chat tokens stream without buffering."""
+
+    def __init__(self, app, minimum_size: int = 500):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") == "/api/agent/chat":
+            await self.app(scope, receive, send)
+            return
+        await self.gzip(scope, receive, send)
 
 
 app = FastAPI(title="Limmat Energie day-ahead planning API", lifespan=_lifespan)
@@ -121,6 +139,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(_GZipUnlessSSE, minimum_size=500)
 
 
 class InputError(ValueError):
@@ -162,13 +181,20 @@ def start_level(date: str, settings: dict) -> float:
     return min(max(level, lo), hi)
 
 
+@lru_cache(maxsize=256)
+def _plan_cached(date: str, key: tuple) -> dict:
+    s = dict(key)
+    s["allow_sell"] = bool(s["allow_sell"])
+    with rb.ENGINE_LOCK:  # the live planner may be swapping the engine's inputs on another thread
+        plan = ex.build_day_plan(date, s, start_level(date, s), "custom")
+    return ex.strip_raw(plan)
+
+
 def plan_for(date: str, settings: dict) -> dict:
     if date not in _plan_dates():
         days = sorted(_plan_dates())
         raise InputError(f"date: {date} is not a planning day (choose a day from {days[0]} to {days[-1]})")
-    with rb.ENGINE_LOCK:  # the live planner may be swapping the engine's inputs on another thread
-        plan = ex.build_day_plan(date, settings, start_level(date, settings), "custom")
-    return ex.strip_raw(plan)
+    return _plan_cached(date, _key(settings))
 
 
 def _key(settings: dict) -> tuple:
@@ -239,16 +265,40 @@ def _live_status(status: list | None, fetched_at: str | None) -> dict:
     return {"fetched_at_utc": fetched_at, "delivery_date": str(lp.tomorrow_local()), "sources": status or []}
 
 
+_LIVE_CACHE_LOCK = threading.Lock()
+# (today_iso, status_mtime, tables, status, fetched_at) — avoids re-reading all parquet files on every request
+_LIVE_CACHE: tuple[str, float, dict, list, str | None] | None = None
+
+
+def _clear_live_caches() -> None:
+    global _LIVE_CACHE
+    with _LIVE_CACHE_LOCK:
+        _LIVE_CACHE = None
+    _live_plan_cached.cache_clear()
+
+
 def _live_tables(refresh_if_missing: bool):
-    """(tables, status list, fetched_at) from today's cache; refresh first if there is none."""
+    """(tables, status list, fetched_at) from today's in-memory/disk cache; refresh first if there is none."""
+    global _LIVE_CACHE
     from src.live import refresh as lr
-    cached = lr.load_cached_tables()
+    today = lr.zurich_today()
+    status_file = lr.processed_root(today) / "status.json"
+    mtime = status_file.stat().st_mtime if status_file.exists() else None
+    if mtime is not None:
+        with _LIVE_CACHE_LOCK:
+            if _LIVE_CACHE is not None and _LIVE_CACHE[0] == str(today) and _LIVE_CACHE[1] == mtime:
+                return _LIVE_CACHE[2], _LIVE_CACHE[3], _LIVE_CACHE[4]
+    cached = lr.load_cached_tables(today)
     if cached is None:
         if not refresh_if_missing:
             return None, [], None
-        cached = lr.refresh_tables()
+        cached = lr.refresh_tables(today)
+        mtime = status_file.stat().st_mtime if status_file.exists() else 0.0
     tables, status = cached
-    return tables, status, _fetched_at(status)
+    fetched = _fetched_at(status)
+    with _LIVE_CACHE_LOCK:
+        _LIVE_CACHE = (str(today), mtime or 0.0, tables, status, fetched)
+    return tables, status, fetched
 
 
 def _fetched_at(status) -> str | None:
@@ -267,16 +317,32 @@ def _fetched_at(status) -> str | None:
 
 @app.get("/api/live/status")
 def live_status() -> JSONResponse:
-    _, status, fetched = _live_tables(refresh_if_missing=False)
-    return JSONResponse(_live_status(status, fetched))
+    """Fast status check: reads only status.json (no parquet I/O)."""
+    from src.live import refresh as lr
+    today = lr.zurich_today()
+    status_file = lr.processed_root(today) / "status.json"
+    if not status_file.exists():
+        return JSONResponse(_live_status([], None))
+    mtime = status_file.stat().st_mtime
+    with _LIVE_CACHE_LOCK:
+        if _LIVE_CACHE is not None and _LIVE_CACHE[0] == str(today) and _LIVE_CACHE[1] == mtime:
+            return JSONResponse(_live_status(_LIVE_CACHE[3], _LIVE_CACHE[4]))
+    try:
+        meta = json.loads(status_file.read_text(encoding="utf-8"))
+        status = meta.get("sources") or []
+    except Exception:  # noqa: BLE001
+        status = []
+    return JSONResponse(_live_status(status, _fetched_at(status)))
 
 
 @app.post("/api/live/refresh")
 def live_refresh(req: LiveRefreshRequest | None = None) -> JSONResponse:
     from src.live import refresh as lr
     tables, status = lr.refresh_tables(force=bool(req and req.force))
+    _clear_live_caches()
     _update_replay(tables)
     _auto_retrain()
+    gc.collect()
     return JSONResponse(_live_status(status, _fetched_at(status)))
 
 
@@ -310,25 +376,53 @@ def live_retrain(req: RetrainRequest | None = None) -> JSONResponse:
     return JSONResponse(retrain.overview())
 
 
+@lru_cache(maxsize=32)
+def _live_plan_cached(
+    cache_tag: tuple,
+    battery_key: tuple | None,
+    soc_start_mwh: float | None,
+    overrides_key: tuple | None,
+) -> dict:
+    from src.live import plan as lp
+    tables, status, _ = _live_tables(refresh_if_missing=True)
+    battery = None
+    if battery_key is not None:
+        battery = dict(battery_key)
+        battery["allow_sell"] = bool(battery["allow_sell"])
+    overrides = dict(overrides_key) if overrides_key is not None else None
+    try:
+        plan = lp.live_plan(tables, battery=battery, soc_start_mwh=soc_start_mwh,
+                            overrides=overrides, sources=status)
+    except (ValueError, KeyError) as e:
+        raise InputError(f"live plan failed: {e}") from e
+    if lp.is_default(overrides, soc_start_mwh, battery):
+        lp.save_log(plan)
+    return plan
+
+
+def _model_tag() -> str:
+    try:
+        from src.models import retrain
+        return str(retrain.overview().get("month_done", ""))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 @app.post("/api/live/plan")
 def live_plan(req: LivePlanRequest | None = None) -> JSONResponse:
     from src.live import plan as lp
     req = req or LivePlanRequest()
-    tables, status, _ = _live_tables(refresh_if_missing=True)
+    _, _, fetched = _live_tables(refresh_if_missing=True)
     battery = req.battery.settings() if req.battery else None
     overrides = req.overrides.model_dump() if req.overrides else None
     if battery is not None and req.soc_start_mwh is not None:
         cap = battery["capacity_mwh"]
         if req.soc_start_mwh > cap:
             raise InputError(f"soc_start_mwh: must be at most the capacity ({cap:g} MWh)")
-    try:
-        plan = lp.live_plan(tables, battery=battery, soc_start_mwh=req.soc_start_mwh,
-                            overrides=overrides, sources=status)
-    except (ValueError, KeyError) as e:
-        raise InputError(f"live plan failed: {e}") from e
-    if lp.is_default(overrides, req.soc_start_mwh, battery):
-        lp.save_log(plan)
-    return JSONResponse(plan)
+    cache_tag = (fetched, str(lp.tomorrow_local()), _model_tag())
+    b_key = _key(battery) if battery is not None else None
+    o_key = tuple(sorted(overrides.items())) if overrides is not None else None
+    return JSONResponse(_live_plan_cached(cache_tag, b_key, req.soc_start_mwh, o_key))
 
 
 @app.get("/api/live/log")
@@ -338,7 +432,29 @@ def live_log() -> JSONResponse:
     return JSONResponse(lp.read_log(tables))
 
 
+# The AI assistant (api/agent.py): a Claude agent whose tools are the /api routes above.
+# Added as plain routes, not include_router(): hosts that copy this app's /api routes (the Hugging Face
+# Space's app.py) only see individual routes.
+from api.agent import router as _agent_router  # noqa: E402 - after the routes it turns into tools
+
+for _r in _agent_router.routes:
+    app.add_api_route(_r.path, _r.endpoint, methods=list(_r.methods), name=_r.name)
+
+
+class _CachedStaticFiles(StaticFiles):
+    """Serve hashed /assets/* with immutable 1-year browser cache, /data/* with 1-hour cache."""
+
+    async def get_response(self, path: str, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200:
+            if path.startswith("assets/"):
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif path.startswith("data/"):
+                resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+
+
 # Serve the built React frontend when web/dist exists (single-origin production deploy).
 _WEB_DIST = ROOT / "web" / "dist"
 if (_WEB_DIST / "index.html").is_file():
-    app.mount("/", StaticFiles(directory=str(_WEB_DIST), html=True), name="web")
+    app.mount("/", _CachedStaticFiles(directory=str(_WEB_DIST), html=True), name="web")

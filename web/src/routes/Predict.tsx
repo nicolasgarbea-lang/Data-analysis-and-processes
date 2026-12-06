@@ -1,11 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshLive, startRetrain, useApiHealth, useLiveLog, useLivePlan, useLiveStatus, useMeta, useModelsOverview } from "../data/api";
 import type { LiveLogEntry, LivePlan, LivePlanRequest, LiveSource } from "../data/types";
 import { LineChart, ChartLegend } from "../charts/Charts";
 import { BatteryControls, parkFrom, parkSettings, type BatteryPark } from "../ui/BatteryCard";
-import { downloadCsv, ErrorLine, Icon, Kpis, Loading, Offline, PageHead, Panel, Segmented, Status } from "../ui/Kit";
-import { chf, dec1, dec2, fmtDayMonth, fmtLongDate, int } from "../lib/format";
+import { DownloadIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { downloadCsv, Disclosure, ErrorLine, Kpis, Loading, Offline, PageHead, Panel, Segmented, Status } from "../ui/Kit";
+import { SwitchField } from "../ui/BatteryCard";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Slider as UiSlider } from "@/components/ui/slider";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { blockHours, chf, dec1, dec2, fmtDayMonth, fmtLongDate, int } from "../lib/format";
 
 // ---------- helpers ----------
 
@@ -111,6 +122,24 @@ export function Predict() {
   return (
     <>
       <PageHead
+        band
+        sheet
+        stats={
+          p ? (
+            <div style={{ opacity: plan.isFetching ? 0.55 : 1, transition: "opacity .2s" }}>
+              <Kpis
+                dark
+                items={[
+                  { label: "Energy to buy", value: `${int(p.summary.energy_to_buy_mwh)} MWh` },
+                  { label: "Expected cost", value: chf(p.summary.expected_cost_chf) },
+                  { label: "Battery saving", value: chf(p.summary.expected_battery_saving_chf), tone: p.summary.expected_battery_saving_chf >= 0 ? "good" : "bad" },
+                ]}
+              />
+            </div>
+          ) : (
+            <p className="text-white/60">{plan.isLoading ? "Planning tomorrow…" : "No plan yet."}</p>
+          )
+        }
         title={delivery ? `Plan for ${fmtLongDate(delivery)}` : "Plan for tomorrow"}
         subtitle={
           <>
@@ -123,56 +152,62 @@ export function Predict() {
           </>
         }
       >
-        <button type="button" className="btn" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-          <Icon name="refresh" className={refresh.isPending ? "spin" : ""} />
+        <Button variant="outline" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          <RefreshCwIcon data-icon="inline-start" className={refresh.isPending ? "animate-spin" : ""} />
           {refresh.isPending ? `Reloading… ${elapsed}s` : "Reload data"}
-        </button>
+        </Button>
       </PageHead>
       {refresh.isError && <ErrorLine>Reload failed: {(refresh.error as Error).message}</ErrorLine>}
 
       <div className="layout">
-        <aside className="panel settings">
+        <Card className="settings min-w-0 gap-3.5 rounded-xl border-transparent bg-(--panel) pt-4 pb-5 [--card-spacing:--spacing(5)]">
           {park && meta.data && (
             <>
-              <h2>Battery</h2>
-              <BatteryControls park={park} onChange={setPark} standard={meta.data.battery} idPrefix="live" />
+              <CardHeader>
+                <CardTitle>Battery</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <BatteryControls park={park} onChange={setPark} standard={meta.data.battery} idPrefix="live" />
+              </CardContent>
+              <div className="px-5 pt-1.5">
+                <Separator className="bg-(--rule-soft)" />
+              </div>
             </>
           )}
-          <h2>Adjust forecast</h2>
-          <InputsForm form={form} setForm={setForm} plan={p} capacity={park ? parkSettings(park).capacity_mwh : undefined} />
-          <div className="settings-actions">
-            <button type="button" className="btn primary" onClick={replan} disabled={!park || plan.isFetching}>
-              {plan.isFetching ? "Planning…" : pending ? "Update plan (battery changed)" : "Update plan"}
-            </button>
-            <button type="button" className="btn" onClick={() => setForm(EMPTY_FORM)}>
-              Reset
-            </button>
-          </div>
-        </aside>
+          <CardHeader>
+            <CardTitle>Adjust forecast</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-5">
+            <InputsForm form={form} setForm={setForm} plan={p} capacity={park ? parkSettings(park).capacity_mwh : undefined} />
+            <div className="flex gap-2">
+              <Button className="h-auto min-h-8 min-w-0 flex-1 py-1.5 whitespace-normal" onClick={replan} disabled={!park || plan.isFetching}>
+                {plan.isFetching ? "Planning…" : pending ? "Update plan (battery changed)" : "Update plan"}
+              </Button>
+              <Button variant="outline" onClick={() => setForm(EMPTY_FORM)}>
+                Reset
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
         <div className="stack">
           {plan.isError && <ErrorLine>Tomorrow could not be planned: {(plan.error as Error).message}</ErrorLine>}
           {!p && plan.isLoading && <Loading>Planning tomorrow…</Loading>}
           {p && (
             <div className="stack" style={{ opacity: plan.isFetching ? 0.55 : 1, transition: "opacity .2s" }}>
-              <Kpis
-                items={[
-                  { label: "Energy to buy", value: `${int(p.summary.energy_to_buy_mwh)} MWh` },
-                  { label: "Expected cost", value: chf(p.summary.expected_cost_chf) },
-                  { label: "Battery saving", value: chf(p.summary.expected_battery_saving_chf), tone: p.summary.expected_battery_saving_chf >= 0 ? "good" : "bad" },
-                ]}
-              />
               {p.warnings.length > 0 && (
-                <details className="more notices">
-                  <summary>
-                    {p.warnings.length} data notice{p.warnings.length > 1 ? "s" : ""}
-                  </summary>
-                  <ul>
-                    {p.warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                </details>
+                <Disclosure label={`${p.warnings.length} data notice${p.warnings.length > 1 ? "s" : ""}`}>
+                  <Alert className="border-amber-200 bg-amber-50 text-amber-900">
+                    <TriangleAlertIcon />
+                    <AlertDescription className="text-amber-900">
+                      <ul className="grid list-disc gap-1 pl-4">
+                        {p.warnings.map((w, i) => (
+                          <li key={i}>{w}</li>
+                        ))}
+                      </ul>
+                    </AlertDescription>
+                  </Alert>
+                </Disclosure>
               )}
               <ForecastPanel plan={p} />
               <BidsPanel plan={p} />
@@ -206,9 +241,9 @@ function ModelStatus({ online }: { online: boolean }) {
     return (
       <Status tone="warn">
         Model update due ·{" "}
-        <button type="button" className="linklike" onClick={() => start.mutate()} disabled={start.isPending}>
+        <Button variant="link" size="xs" className="h-auto p-0" onClick={() => start.mutate()} disabled={start.isPending}>
           Run now
-        </button>
+        </Button>
       </Status>
     );
   return (
@@ -225,44 +260,49 @@ function InputsForm({ form, setForm, plan, capacity }: { form: Form; setForm: (f
   const gasNow = plan?.inputs.find((i) => /gas/i.test(i.key))?.values.find((v) => v != null);
   const calendarHoliday = plan ? plan.is_holiday && plan.overrides.is_holiday == null : false;
   const signed = (v: number, unit: string) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${dec1(Math.abs(v))} ${unit}`;
-  const fill = (v: number, lo: number, hi: number) => ({ "--fill": `${((v - lo) / (hi - lo)) * 100}%` }) as CSSProperties;
   return (
-    <div className="form">
-      <div className="slider">
-        <label htmlFor="live-temp">
-          <span>Temperature</span>
-          <output htmlFor="live-temp">{signed(form.temp, "°C")}</output>
-        </label>
-        <input id="live-temp" type="range" min={-10} max={10} step={0.5} value={form.temp} style={fill(form.temp, -10, 10)} onChange={(e) => set({ temp: Number(e.target.value) })} />
+    <div className="grid gap-4">
+      <FormSlider id="live-temp" label="Temperature" value={form.temp} min={-10} max={10} step={0.5} show={(v) => signed(v, "°C")} onChange={(v) => set({ temp: v })} />
+      <FormSlider id="live-scale" label="Demand" value={form.scale} min={-20} max={20} step={1} show={(v) => signed(v, "%")} onChange={(v) => set({ scale: v })} />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor="live-gas" className="text-[13px] font-normal text-[#4b5563]">
+            Gas, €/MWh
+          </Label>
+          <Input id="live-gas" type="number" step={0.5} min={0} value={form.gas} placeholder={gasNow != null ? dec2(gasNow) : "latest"} onChange={(e) => set({ gas: e.target.value })} className="tabular-nums" />
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor="live-soc" className="text-[13px] font-normal text-[#4b5563]">
+            Start level, MWh
+          </Label>
+          <Input id="live-soc" type="number" step={1} min={0} max={capacity} value={form.soc} placeholder={plan ? dec1(plan.soc_start_mwh) : ""} onChange={(e) => set({ soc: e.target.value })} className="tabular-nums" />
+        </div>
       </div>
-      <div className="slider">
-        <label htmlFor="live-scale">
-          <span>Demand</span>
-          <output htmlFor="live-scale">{signed(form.scale, "%")}</output>
-        </label>
-        <input id="live-scale" type="range" min={-20} max={20} step={1} value={form.scale} style={fill(form.scale, -20, 20)} onChange={(e) => set({ scale: Number(e.target.value) })} />
+      <SwitchField id="live-holiday" label="Holiday tomorrow" checked={form.holiday ?? calendarHoliday} onChange={(v) => set({ holiday: v })} />
+    </div>
+  );
+}
+
+/** A slider centred on zero, with its signed value on the right. */
+function FormSlider({ id, label, value, min, max, step, show, onChange }: { id: string; label: string; value: number; min: number; max: number; step: number; show: (v: number) => string; onChange: (v: number) => void }) {
+  return (
+    <div className="grid gap-2.5">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <Label htmlFor={id} className="text-[13px] font-normal text-[#4b5563]">
+          {label}
+        </Label>
+        <output htmlFor={id} className="font-medium tabular-nums">
+          {show(value)}
+        </output>
       </div>
-      <div className="field-row">
-        <label className="field">
-          <span>Gas, €/MWh</span>
-          <input type="number" step={0.5} min={0} value={form.gas} placeholder={gasNow != null ? dec2(gasNow) : "latest"} onChange={(e) => set({ gas: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>Start level, MWh</span>
-          <input type="number" step={1} min={0} max={capacity} value={form.soc} placeholder={plan ? dec1(plan.soc_start_mwh) : ""} onChange={(e) => set({ soc: e.target.value })} />
-        </label>
-      </div>
-      <label className="toggle">
-        <input type="checkbox" checked={form.holiday ?? calendarHoliday} onChange={(e) => set({ holiday: e.target.checked })} />
-        <span>Holiday tomorrow</span>
-      </label>
+      <UiSlider id={id} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} aria-label={label} />
     </div>
   );
 }
 
 // ---------- forecast charts ----------
 
-function ForecastPanel({ plan }: { plan: LivePlan }) {
+const ForecastPanel = memo(function ForecastPanel({ plan }: { plan: LivePlan }) {
   const [kind, setKind] = useState<"demand" | "price">("demand");
   return (
     <Panel
@@ -282,7 +322,7 @@ function ForecastPanel({ plan }: { plan: LivePlan }) {
       <ContextChart plan={plan} kind={kind} />
     </Panel>
   );
-}
+});
 
 /** Last 7 days (what happened) followed by tomorrow's forecast with its band, block by block. */
 function ContextChart({ plan, kind }: { plan: LivePlan; kind: "demand" | "price" }) {
@@ -350,7 +390,7 @@ function ContextChart({ plan, kind }: { plan: LivePlan; kind: "demand" | "price"
 
 // ---------- bids ----------
 
-function BidsPanel({ plan }: { plan: LivePlan }) {
+const BidsPanel = memo(function BidsPanel({ plan }: { plan: LivePlan }) {
   const download = () =>
     downloadCsv(`bids_${plan.delivery_date}.csv`, [
       ["delivery_date", "hour_local", "hour_utc", "bid_for", "volume_mwh", "limit_price_eur_mwh"],
@@ -367,57 +407,63 @@ function BidsPanel({ plan }: { plan: LivePlan }) {
     <Panel
       title="Bids"
       actions={
-        <button type="button" className="btn primary" onClick={download} disabled={!plan.bids.length}>
-          <Icon name="download" />
+        <Button onClick={download} disabled={!plan.bids.length}>
+          <DownloadIcon data-icon="inline-start" />
           Download CSV
-        </button>
+        </Button>
       }
     >
-      <div className="blocks">
+      <div className="mt-1 mb-3.5 grid grid-cols-2 overflow-hidden rounded-lg border sm:grid-cols-3 xl:grid-cols-6">
         {plan.blocks.map((b) => {
           const kind = b.charge_mwh > 0.5 ? "store" : b.discharge_mwh > 0.5 ? "use" : "buy";
           return (
-            <div key={b.block} className={`blk ${kind}`}>
-              <span className="blk-time">{b.label}</span>
-              <span className="blk-word">{kind === "store" ? "Store" : kind === "use" ? "Use battery" : "Buy"}</span>
-              <b>{int(b.buy_mwh)} MWh</b>
-              <small>
+            <div
+              key={b.block}
+              className={cn(
+                "-mb-px -ml-px grid content-start gap-px border-t-[3px] border-l border-l-border border-t-transparent px-3 pt-2.5 pb-[11px] shadow-[inset_0_-1px_0_var(--border)]",
+                kind === "store" && "border-t-(--charge) bg-(--charge-tint)",
+                kind === "use" && "border-t-(--use) bg-(--use-tint)",
+              )}
+            >
+              <span className="text-xs text-muted-foreground tabular-nums">{blockHours(b.label)}</span>
+              <span className={cn("text-[13px] font-semibold text-[#4b5563]", kind === "store" && "text-[#b45309]", kind === "use" && "text-(--use)")}>
+                {kind === "store" ? "Store" : kind === "use" ? "Use battery" : "Buy"}
+              </span>
+              <b className="mt-0.5 text-base font-semibold tabular-nums">{int(b.buy_mwh)} MWh</b>
+              <small className="text-xs text-muted-foreground tabular-nums">
                 {kind === "store" ? `+${int(b.charge_mwh)} MWh` : kind === "use" ? `−${int(b.discharge_mwh)} MWh` : `${int(b.price_fc)} €/MWh`}
               </small>
             </div>
           );
         })}
       </div>
-      <details className="more">
-        <summary>Hourly bids ({plan.bids.length})</summary>
-        <div className="table-scroll">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Hour</th>
-                <th className="r">City, MWh</th>
-                <th className="r">Battery, MWh</th>
-                <th className="r">Limit, €/MWh</th>
-                <th className="r">Price fc.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.hours.map((h) => (
-                <tr key={h.utc}>
-                  <td className="num">{h.hour}</td>
-                  <td className="r">{dec1(h.demand_bid_mwh)}</td>
-                  <td className="r">{h.charge_bid_mwh > 0.05 ? dec1(h.charge_bid_mwh) : "–"}</td>
-                  <td className="r">{h.charge_bid_mwh > 0.05 ? (h.charge_limit_eur_mwh == null ? "none" : dec2(h.charge_limit_eur_mwh)) : "–"}</td>
-                  <td className="r">{dec1(h.price_fc)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <Disclosure label={`Hourly bids (${plan.bids.length})`}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Hour</TableHead>
+              <TableHead className="text-right">City, MWh</TableHead>
+              <TableHead className="text-right">Battery, MWh</TableHead>
+              <TableHead className="text-right">Limit, €/MWh</TableHead>
+              <TableHead className="text-right">Price fc.</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="tabular-nums">
+            {plan.hours.map((h) => (
+              <TableRow key={h.utc}>
+                <TableCell>{h.hour}</TableCell>
+                <TableCell className="text-right">{dec1(h.demand_bid_mwh)}</TableCell>
+                <TableCell className="text-right">{h.charge_bid_mwh > 0.05 ? dec1(h.charge_bid_mwh) : "–"}</TableCell>
+                <TableCell className="text-right">{h.charge_bid_mwh > 0.05 ? (h.charge_limit_eur_mwh == null ? "none" : dec2(h.charge_limit_eur_mwh)) : "–"}</TableCell>
+                <TableCell className="text-right">{dec1(h.price_fc)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Disclosure>
     </Panel>
   );
-}
+});
 
 // ---------- past results ----------
 
@@ -427,53 +473,55 @@ function errors(e: LiveLogEntry) {
   return { demand: mean(d), price: mean(p) };
 }
 
-function TrackRecord({ entries, error }: { entries: LiveLogEntry[] | undefined; error: string | null }) {
+const TrackRecord = memo(function TrackRecord({ entries, error }: { entries: LiveLogEntry[] | undefined; error: string | null }) {
   const [all, setAll] = useState(false);
+  const rows = useMemo(() => {
+    if (!entries?.length) return [];
+    // one row per delivery day: the latest plan made for it
+    const byDay = new Map<string, LiveLogEntry>();
+    for (const e of entries) {
+      const prev = byDay.get(e.delivery_date);
+      if (!prev || e.made_at_utc > prev.made_at_utc) byDay.set(e.delivery_date, e);
+    }
+    return [...byDay.values()].sort((a, b) => b.delivery_date.localeCompare(a.delivery_date));
+  }, [entries]);
   if (error) return <ErrorLine>Could not load: {error}</ErrorLine>;
   if (!entries) return <Loading />;
-  if (!entries.length) return <p className="muted">No plans yet.</p>;
-  // one row per delivery day: the latest plan made for it
-  const byDay = new Map<string, LiveLogEntry>();
-  for (const e of entries) {
-    const prev = byDay.get(e.delivery_date);
-    if (!prev || e.made_at_utc > prev.made_at_utc) byDay.set(e.delivery_date, e);
-  }
-  const rows = [...byDay.values()].sort((a, b) => b.delivery_date.localeCompare(a.delivery_date));
+  if (!rows.length) return <p className="text-sm text-muted-foreground">No plans yet.</p>;
   const shown = all ? rows : rows.slice(0, 7);
   return (
     <>
-      <div className="table-scroll">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Day</th>
-              <th className="r">Bought, MWh</th>
-              <th className="r">Expected cost</th>
-              <th className="r">Demand miss, MW</th>
-              <th className="r">Price miss, €/MWh</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((e) => {
-              const er = errors(e);
-              return (
-                <tr key={e.delivery_date}>
-                  <td>{fmtDayMonth(e.delivery_date)}</td>
-                  <td className="r">{int(e.summary.energy_to_buy_mwh)}</td>
-                  <td className="r">{chf(e.summary.expected_cost_chf)}</td>
-                  <td className="r">{er.demand == null ? <span className="muted">pending</span> : int(er.demand)}</td>
-                  <td className="r">{er.price == null ? <span className="muted">pending</span> : dec1(er.price)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Day</TableHead>
+            <TableHead className="text-right">Bought, MWh</TableHead>
+            <TableHead className="text-right">Expected cost</TableHead>
+            <TableHead className="text-right">Demand miss, MW</TableHead>
+            <TableHead className="text-right">Price miss, €/MWh</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="tabular-nums">
+          {shown.map((e) => {
+            const er = errors(e);
+            const pending = <span className="text-muted-foreground">pending</span>;
+            return (
+              <TableRow key={e.delivery_date}>
+                <TableCell>{fmtDayMonth(e.delivery_date)}</TableCell>
+                <TableCell className="text-right">{int(e.summary.energy_to_buy_mwh)}</TableCell>
+                <TableCell className="text-right">{chf(e.summary.expected_cost_chf)}</TableCell>
+                <TableCell className="text-right">{er.demand == null ? pending : int(er.demand)}</TableCell>
+                <TableCell className="text-right">{er.price == null ? pending : dec1(er.price)}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
       {rows.length > 7 && (
-        <button type="button" className="btn xs" style={{ marginTop: "12px" }} onClick={() => setAll(!all)}>
+        <Button variant="outline" size="sm" className="mt-3" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${rows.length}`}
-        </button>
+        </Button>
       )}
     </>
   );
-}
+});

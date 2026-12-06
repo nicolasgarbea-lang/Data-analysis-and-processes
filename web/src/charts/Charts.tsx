@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { scaleBand, scaleLinear } from "d3-scale";
 import { line as d3line } from "d3-shape";
 import { niceTicks, Tip, useWidth, type TipState } from "./base";
@@ -44,42 +44,68 @@ function bandRuns(band: { lo: (number | null)[]; hi: (number | null)[] }): [numb
 }
 
 /** Lines over an ordered x axis, with a crosshair that reads every series at once. */
-export function LineChart({ labels, series, height = 280, yTitle, xTicks, xTickFormat, yFormat = int, band, zero = false, directLabels = true, ariaLabel, marker = false }: LineChartProps) {
+export const LineChart = memo(function LineChart({ labels, series, height = 280, yTitle, xTicks, xTickFormat, yFormat = int, band, zero = false, directLabels = true, ariaLabel, marker = false }: LineChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>(700);
   const [hover, setHover] = useState<number | null>(null);
-  const m = { top: 18, right: directLabels ? 150 : 16, bottom: 28, left: 56 };
+  const m = useMemo(() => ({ top: 18, right: directLabels ? 150 : 16, bottom: 28, left: 56 }), [directLabels]);
   const n = labels.length;
-  const all = series.flatMap((s) => s.values).concat(band ? [...band.lo, ...band.hi] : []).filter((v): v is number => v != null && isFinite(v));
-  let lo = Math.min(...all);
-  let hi = Math.max(...all);
-  if (zero) {
-    lo = Math.min(lo, 0);
-    hi = Math.max(hi, 0);
-  }
-  const padY = (hi - lo) * 0.06 || 1;
-  const x = scaleLinear().domain([0, Math.max(n - 1, 1)]).range([m.left, width - m.right]);
-  const y = scaleLinear().domain([lo - (zero && lo === 0 ? 0 : padY), hi + padY]).range([height - m.bottom, m.top]);
-  const path = d3line<number | null>()
-    .defined((v) => v != null && isFinite(v))
-    .x((_, i) => x(i))
-    .y((v) => y(v as number));
-  const ticks = niceTicks(y.domain()[0], y.domain()[1], 4);
-  const xt = xTicks ?? Array.from({ length: Math.min(n, 7) }, (_, k) => Math.round((k * (n - 1)) / Math.max(Math.min(n, 7) - 1, 1)));
 
-  // direct labels at the line ends, nudged apart so they never overlap
-  const ends = series
-    .map((s) => {
-      let i = s.values.length - 1;
-      while (i > 0 && (s.values[i] == null || !isFinite(s.values[i] as number))) i--;
-      return { s, y: y(s.values[i] as number) };
-    })
-    .sort((a, b) => a.y - b.y);
-  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 15) ends[k].y = ends[k - 1].y + 15;
+  const geom = useMemo(() => {
+    const all = series.flatMap((s) => s.values).concat(band ? [...band.lo, ...band.hi] : []).filter((v): v is number => v != null && isFinite(v));
+    let lo = Math.min(...all);
+    let hi = Math.max(...all);
+    if (zero) {
+      lo = Math.min(lo, 0);
+      hi = Math.max(hi, 0);
+    }
+    const padY = (hi - lo) * 0.06 || 1;
+    const x = scaleLinear().domain([0, Math.max(n - 1, 1)]).range([m.left, width - m.right]);
+    const y = scaleLinear().domain([lo - (zero && lo === 0 ? 0 : padY), hi + padY]).range([height - m.bottom, m.top]);
+    const path = d3line<number | null>()
+      .defined((v) => v != null && isFinite(v))
+      .x((_, i) => x(i))
+      .y((v) => y(v as number));
+    const ticks = niceTicks(y.domain()[0], y.domain()[1], 4);
+    const xt = xTicks ?? Array.from({ length: Math.min(n, 7) }, (_, k) => Math.round((k * (n - 1)) / Math.max(Math.min(n, 7) - 1, 1)));
+    const bandPaths = band
+      ? bandRuns(band).map(([from, to]) => ({
+          from,
+          d:
+            band.hi
+              .slice(from, to)
+              .map((v, k) => `${k ? "L" : "M"}${x(from + k)},${y(v as number)}`)
+              .join("") +
+            band.lo
+              .slice(from, to)
+              .map((v, k) => [from + k, v as number] as const)
+              .reverse()
+              .map(([i, v]) => `L${x(i)},${y(v)}`)
+              .join("") +
+            "Z",
+        }))
+      : [];
+    const seriesPaths = series.map((s) => ({ s, d: path(s.values) ?? "" }));
+    // direct labels at the line ends, nudged apart so they never overlap
+    const ends = directLabels
+      ? series
+          .map((s) => {
+            let i = s.values.length - 1;
+            while (i > 0 && (s.values[i] == null || !isFinite(s.values[i] as number))) i--;
+            return { s, y: y(s.values[i] as number) };
+          })
+          .sort((a, b) => a.y - b.y)
+      : [];
+    for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 15) ends[k].y = ends[k - 1].y + 15;
+    return { x, y, ticks, xt, bandPaths, seriesPaths, ends };
+  }, [series, band, zero, n, m, width, height, xTicks, directLabels]);
+
+  const { x, y, ticks, xt, bandPaths, seriesPaths, ends } = geom;
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const i = Math.round(x.invert(e.clientX - rect.left));
-    setHover(i >= 0 && i < n ? i : null);
+    const next = i >= 0 && i < n ? i : null;
+    setHover((prev) => (prev === next ? prev : next));
   };
   const tip: TipState | null =
     hover == null
@@ -112,29 +138,10 @@ export function LineChart({ labels, series, height = 280, yTitle, xTicks, xTickF
             {xTickFormat ? xTickFormat(labels[i], i) : labels[i]}
           </text>
         ))}
-        {band &&
-          bandRuns(band).map(([from, to]) => (
-            <path
-              key={from}
-              d={
-                band.hi
-                  .slice(from, to)
-                  .map((v, k) => `${k ? "L" : "M"}${x(from + k)},${y(v as number)}`)
-                  .join("") +
-                band.lo
-                  .slice(from, to)
-                  .map((v, k) => [from + k, v as number] as const)
-                  .reverse()
-                  .map(([i, v]) => `L${x(i)},${y(v)}`)
-                  .join("") +
-                "Z"
-              }
-              fill={band.color}
-            />
-          ))}
-        {series.map((s) => (
+        {band && bandPaths.map((bp) => <path key={bp.from} d={bp.d} fill={band.color} />)}
+        {seriesPaths.map(({ s, d }) => (
           <g key={s.key}>
-            <path d={path(s.values) ?? ""} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round" />
+            <path d={d} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round" />
             {marker && s.values.map((v, i) => (v == null ? null : <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={s.color} stroke="var(--surface)" strokeWidth={2} />))}
           </g>
         ))}
@@ -157,7 +164,7 @@ export function LineChart({ labels, series, height = 280, yTitle, xTicks, xTickF
       <Tip tip={tip} />
     </div>
   );
-}
+});
 
 interface HBarProps {
   rows: { label: string; value: number; color?: string; note?: string; lo?: number; hi?: number; strong?: boolean }[];
@@ -218,22 +225,25 @@ interface StackedProps {
 }
 
 /** Stacked columns; positive parts stack up, negative parts stack down. */
-export function StackedColumns({ labels, parts, height = 260, yFormat = int, xTickEvery = 5, xTickFormat, ariaLabel, yTitle }: StackedProps) {
+export const StackedColumns = memo(function StackedColumns({ labels, parts, height = 260, yFormat = int, xTickEvery = 5, xTickFormat, ariaLabel, yTitle }: StackedProps) {
   const [ref, width] = useWidth<HTMLDivElement>(700);
   const [hover, setHover] = useState<number | null>(null);
   const m = { top: 18, right: 12, bottom: 28, left: 64 };
   const n = labels.length;
-  const totals = labels.map((_, i) => {
-    let pos = 0;
-    let neg = 0;
-    parts.forEach((p) => (p.values[i] >= 0 ? (pos += p.values[i]) : (neg += p.values[i])));
-    return { pos, neg };
-  });
-  const lo = Math.min(0, ...totals.map((t) => t.neg));
-  const hi = Math.max(0, ...totals.map((t) => t.pos));
-  const xb = scaleBand<number>().domain(labels.map((_, i) => i)).range([m.left, width - m.right]).paddingInner(n > 60 ? 0 : 0.18);
-  const y = scaleLinear().domain([lo * 1.05, hi * 1.05]).range([height - m.bottom, m.top]);
-  const ticks = niceTicks(y.domain()[0], y.domain()[1], 4);
+  const { xb, y, ticks } = useMemo(() => {
+    const totals = labels.map((_, i) => {
+      let pos = 0;
+      let neg = 0;
+      parts.forEach((p) => (p.values[i] >= 0 ? (pos += p.values[i]) : (neg += p.values[i])));
+      return { pos, neg };
+    });
+    const lo = Math.min(0, ...totals.map((t) => t.neg));
+    const hi = Math.max(0, ...totals.map((t) => t.pos));
+    const xb = scaleBand<number>().domain(labels.map((_, i) => i)).range([m.left, width - m.right]).paddingInner(n > 60 ? 0 : 0.18);
+    const y = scaleLinear().domain([lo * 1.05, hi * 1.05]).range([height - m.bottom, m.top]);
+    const ticks = niceTicks(y.domain()[0], y.domain()[1], 4);
+    return { xb, y, ticks };
+  }, [labels, parts, width, height, n, m.left, m.right, m.bottom, m.top]);
   const tip: TipState | null =
     hover == null
       ? null
@@ -253,7 +263,8 @@ export function StackedColumns({ labels, parts, height = 260, yFormat = int, xTi
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const i = Math.floor(((e.clientX - rect.left - m.left) / (width - m.left - m.right)) * n);
-          setHover(i >= 0 && i < n ? i : null);
+          const next = i >= 0 && i < n ? i : null;
+          setHover((prev) => (prev === next ? prev : next));
         }}
         onMouseLeave={() => setHover(null)}
       >
@@ -281,7 +292,7 @@ export function StackedColumns({ labels, parts, height = 260, yFormat = int, xTi
                 const h = Math.abs(y(v) - y(0));
                 if (v >= 0) up += v;
                 else down += v;
-                return <rect key={p.key} x={xb(i)} width={Math.max(xb.bandwidth(), 1)} y={y0 + (v >= 0 && up > v ? 0 : 0)} height={Math.max(h - (n > 60 ? 0 : 1.5), 0.5)} fill={p.color} rx={n > 60 ? 0 : 2} />;
+                return <rect key={p.key} x={xb(i)} width={Math.max(xb.bandwidth(), 1)} y={y0} height={Math.max(h - (n > 60 ? 0 : 1.5), 0.5)} fill={p.color} rx={n > 60 ? 0 : 2} />;
               })}
               {i % xTickEvery === 0 && (
                 <text x={(xb(i) ?? 0) + xb.bandwidth() / 2} y={height - 8} textAnchor="middle">
@@ -295,7 +306,7 @@ export function StackedColumns({ labels, parts, height = 260, yFormat = int, xTi
       <Tip tip={tip} />
     </div>
   );
-}
+});
 
 /** A grid of cells shaded from light to dark by value (one hue). */
 export function Heatmap({ rows, cols, values, format = int, ariaLabel, hue = "var(--price)" }: { rows: string[]; cols: string[]; values: number[][]; format?: (v: number) => string; ariaLabel: string; hue?: string }) {
@@ -348,7 +359,7 @@ export function Heatmap({ rows, cols, values, format = int, ariaLabel, hue = "va
   );
 }
 
-export function ChartLegend({ items }: { items: { name: string; color: string; kind?: "line" | "fill" | "thin" }[] }) {
+export const ChartLegend = memo(function ChartLegend({ items }: { items: { name: string; color: string; kind?: "line" | "fill" | "thin" }[] }) {
   return (
     <div className="legend" aria-hidden="true">
       {items.map((it) => (
@@ -359,7 +370,7 @@ export function ChartLegend({ items }: { items: { name: string; color: string; k
       ))}
     </div>
   );
-}
+});
 
 export function Block({ title, children, explain }: { title: string; explain?: ReactNode; children: ReactNode }) {
   return (

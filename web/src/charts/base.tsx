@@ -1,21 +1,27 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
-/** Width of a container, updated when it resizes. */
+/** Width of a container, updated when it resizes (rAF-coalesced, no stale closure). */
 export function useWidth<T extends HTMLElement>(fallback = 800) {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let raf = 0;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width;
-      if (w && Math.abs(w - width) > 0.5) setWidth(w);
+      if (!w) return;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setWidth((prev) => (Math.abs(w - prev) > 0.5 ? w : prev)));
     });
     ro.observe(el);
-    setWidth(el.clientWidth || fallback);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const initial = el.clientWidth || fallback;
+    setWidth((prev) => (Math.abs(initial - prev) > 0.5 ? initial : prev));
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [fallback]);
   return [ref, width] as const;
 }
 
@@ -26,7 +32,7 @@ export interface TipState {
   rows: [string, string][];
 }
 
-export function Tip({ tip }: { tip: TipState | null }) {
+export const Tip = memo(function Tip({ tip }: { tip: TipState | null }) {
   if (!tip) return null;
   return (
     <div className="tip" style={{ left: tip.x, top: tip.y }} role="status">
@@ -39,7 +45,7 @@ export function Tip({ tip }: { tip: TipState | null }) {
       ))}
     </div>
   );
-}
+});
 
 /** Round, readable axis ticks between lo and hi. */
 export function niceTicks(lo: number, hi: number, count = 4): number[] {

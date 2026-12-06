@@ -1,6 +1,10 @@
-import type { CSSProperties } from "react";
 import type { BatterySettings } from "../data/types";
 import { dec1, int, pct } from "../lib/format";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Slider as UiSlider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Disclosure } from "./Kit";
 
 /** A battery park: `units` identical batteries. Power and capacity are per unit; the other settings are shared. */
 export interface BatteryPark {
@@ -28,24 +32,31 @@ interface SliderProps {
   onChange: (v: number) => void;
 }
 
+/** A labelled shadcn slider with its value shown on the right. */
 export function Slider({ id, label, value, min, max, step, show, onChange }: SliderProps) {
-  const fill = ((value - min) / (max - min)) * 100;
   return (
-    <div className="slider">
-      <label htmlFor={id}>
-        <span>{label}</span>
-        <output htmlFor={id}>{show(value)}</output>
-      </label>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        style={{ "--fill": `${fill}%` } as CSSProperties}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
+    <div className="grid gap-2">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <Label htmlFor={id} className="text-[13px] font-normal text-[#4b5563]">
+          {label}
+        </Label>
+        <output htmlFor={id} className="font-medium tabular-nums">
+          {show(value)}
+        </output>
+      </div>
+      <UiSlider id={id} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} aria-label={label} />
+    </div>
+  );
+}
+
+/** A switch with its label on the right. */
+export function SwitchField({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Label htmlFor={id} className="text-[13px] font-normal text-[#4b5563]">
+        {label}
+      </Label>
     </div>
   );
 }
@@ -58,14 +69,14 @@ export function BatteryControls({ park, onChange, standard, idPrefix }: { park: 
   const changed = !sameBattery(total, standard);
   const id = (s: string) => `${idPrefix}-${s}`;
   return (
-    <div className="battery-controls">
-      <div className="battery-total">
-        <span>
-          <b>{int(total.power_mw)} MW</b> · <b>{int(total.capacity_mwh)} MWh</b>
+    <div className="grid gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[15px] font-semibold tabular-nums">
+          {int(total.power_mw)} MW · {int(total.capacity_mwh)} MWh
         </span>
-        <button type="button" className="btn xs" onClick={() => onChange(parkFrom(standard))} disabled={!changed}>
+        <Button variant="outline" size="xs" onClick={() => onChange(parkFrom(standard))} disabled={!changed}>
           Reset
-        </button>
+        </Button>
       </div>
       <Slider id={id("units")} label="Units" value={park.units} min={1} max={10} step={1} show={(v) => `${v}×`} onChange={(v) => onChange({ ...park, units: v })} />
       <Slider id={id("power")} label="Power per unit" value={u.power_mw} min={1} max={100} step={1} show={(v) => `${v} MW`} onChange={(v) => setUnit({ power_mw: v })} />
@@ -80,8 +91,8 @@ export function BatteryControls({ park, onChange, standard, idPrefix }: { park: 
         show={(v) => pct(v * 100)}
         onChange={(v) => setUnit({ round_trip_efficiency: v })}
       />
-      <details className="more">
-        <summary>Advanced</summary>
+      <Disclosure label="Advanced">
+        <div className="grid gap-4">
         <Slider id={id("wear")} label="Wear cost" value={u.wear_cost_eur_per_mwh} min={0} max={30} step={0.5} show={(v) => `${dec1(v)} €/MWh`} onChange={(v) => setUnit({ wear_cost_eur_per_mwh: v })} />
         <Slider
           id={id("socmin")}
@@ -104,11 +115,9 @@ export function BatteryControls({ park, onChange, standard, idPrefix }: { park: 
           onChange={(v) => setUnit({ soc_max_frac: Math.max(v, u.soc_min_frac + 0.1) })}
         />
         <Slider id={id("cycles")} label="Cycles per day" value={u.max_cycles_per_day} min={0} max={3} step={0.5} show={(v) => dec1(v)} onChange={(v) => setUnit({ max_cycles_per_day: v })} />
-        <label className="toggle">
-          <input type="checkbox" checked={u.allow_sell} onChange={(e) => setUnit({ allow_sell: e.target.checked })} />
-          <span>Allow selling back</span>
-        </label>
-      </details>
+          <SwitchField id={id("sell")} label="Allow selling back" checked={u.allow_sell} onChange={(v) => setUnit({ allow_sell: v })} />
+        </div>
+      </Disclosure>
     </div>
   );
 }
