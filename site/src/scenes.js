@@ -176,7 +176,10 @@ def({
     // energy packets: a train of particles per path, lit up stage by stage
     const per = Math.round(b.budget(0.14) / GPATHS.length);
     GPATHS.forEach((P, pi) => { for (let j = 0; j < per; j++) { const i = b.put(P.pts[0], P.local ? C.accent : C.primaryStrong, 1, 1.1); if (i >= 0) { b.tag[i] = 10 + pi; b.x1[i] = rnd(); b.x2[i] = gauss() * 0.03; } } });
-    b.anch.tso = tso; b.anch.dso = dso; b.anch.homes = mp(NODE.home2, 0.36);
+    // map pins: a thin stem from each labelled node up into the empty space above the map, so the labels sit clear of the lines
+    const pin = (p, hgt, col) => { const top = [p[0], p[1] + hgt, p[2]]; line(b, p, top, b.budget(0.004), col, 0.55, 0.8, 0.006); shell(b, top, 0.07, b.budget(0.0015), col, { solid: true }); return top; };
+    const hm = mp(NODE.home2, 0.3);
+    b.anch.tso = pin(tso, 1.7, C.primaryStrong); b.anch.dso = pin(dso, 2.3, C.accent); b.anch.homes = pin(hm, 1.0, C.accent);
     b.dust(); return b.order();
   },
   dyn(S, t, u, w) {
@@ -192,7 +195,7 @@ def({
 
 /* 4. GATE (act): a 24-hour dial. The needle runs from midnight to 11:00, then the 24 bids for tomorrow
    (outer ring) are sealed. Three icons for what nobody knows yet: the price, the others' bids, own demand. */
-const GC = [0, 0.2, 0], GR = 2.9;
+const GC = [0, 0.2, 0], GR = 2.5;
 const gAng = (h) => Math.PI / 2 - (h / 24) * TAU;   // 0:00 at the top, clockwise
 const gTime = (u) => lerp(0, 11, ease(smooth(0.04, 0.72, u)));
 const gLock = (u) => smooth(0.72, 0.8, u);
@@ -201,15 +204,15 @@ const ICONS = [
   ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],   // users: others' bids?
   ["M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"],   // activity: own demand?
 ];
-const ICY = [2.6, 0.2, -2.2], ICX = 6.0;
+const ICY = [2.4, 0.2, -2.0], ICX = 4.4;
 def({
   id: "gate", title: "11:00 gate", len: 240, kind: "act",
-  cam: { pos: [0.5, 0.6, 24.5], look: [-4.8, 0.1, 0] },
+  cam: { pos: [0.5, 0.6, 25], look: [-4.3, 0.1, 0] },
   hud: (u) => { const T = gTime(u); const m = Math.floor((T % 1) * 60); return [`${String(Math.floor(T)).padStart(2, "0")}:${String(m).padStart(2, "0")}`, gLock(u) > 0.5 ? "gate closed: 24 sealed bids" : "bids still open"]; },
   callouts: [
     { at: "i0", t: "Price?", s: "set at 11:10", cls: "primary" },
     { at: "i1", t: "Others' bids?", s: "sealed", cls: "primary" },
-    { at: "i2", t: "Own demand?", s: "known only on day D+1", cls: "primary" },
+    { at: "i2", t: "Own demand?", s: "known on day D+1", cls: "primary" },
     ...[0, 6, 12, 18].map((h) => ({ at: "h" + h, t: hh(h), cls: "plain" })),
   ],
   build() {
@@ -221,16 +224,16 @@ def({
       // outer ring: one sealed bid per hour of tomorrow
       const n = b.budget(0.016);
       for (let j = 0; j < n; j++) {
-        const aa = gAng(h + 0.5) + rr(-0.1, 0.1) * (TAU / 24) * 4, r = rnd() < 0.6 ? (rnd() < 0.5 ? 3.35 : 3.85) : rr(3.35, 3.85);
+        const aa = gAng(h + 0.5) + rr(-0.1, 0.1) * (TAU / 24) * 4, r = rnd() < 0.6 ? (rnd() < 0.5 ? 2.85 : 3.3) : rr(2.85, 3.3);
         const i = b.put([GC[0] + Math.cos(aa) * r, GC[1] + Math.sin(aa) * r, gauss() * 0.03], C.primary, 0.7, 0.85); if (i >= 0) { b.tag[i] = 2; b.g[i] = h; }
       }
     }
-    tagAll(b, ring(b, GC, 4.15, b.budget(0.03), C.accent, { vertical: true, a: 0.8, w: 0.012 }), 4);
+    tagAll(b, ring(b, GC, 3.55, b.budget(0.03), C.accent, { vertical: true, a: 0.8, w: 0.012 }), 4);
     const nd = line(b, [0, 0, 0.1], [0, GR - 0.45, 0.1], b.budget(0.03), C.accent, 0.95, 1, 0.012);
     nd.forEach((i) => { if (i >= 0) { b.tag[i] = 1; } });
     shell(b, GC, 0.14, b.budget(0.006), C.primaryStrong, { solid: true });
     [0, 6, 12, 18].forEach((h) => { const a = gAng(h); b.anch["h" + h] = [GC[0] + Math.cos(a) * (GR - 0.95), GC[1] + Math.sin(a) * (GR - 0.95), 0]; });
-    ICONS.forEach((d, k) => { tagAll(b, fromPath(b, d, [24, 24], b.budget(0.055), { stroke: 2.2, width: 1.7, at: [ICX, ICY[k], 0], col: C.primary, a: 0.85 }), 5, k); b.anch["i" + k] = [ICX + 0.6, ICY[k] + 0.45, 0]; });
+    ICONS.forEach((d, k) => { tagAll(b, fromPath(b, d, [24, 24], b.budget(0.055), { stroke: 2.2, width: 1.5, at: [ICX, ICY[k], 0], col: C.primary, a: 0.85 }), 5, k); b.anch["i" + k] = [ICX + 0.55, ICY[k] + 0.4, 0]; });
     b.dust(); return b.order();
   },
   dyn(S, t, u, w) {
@@ -499,17 +502,30 @@ def({
   live(u) { const el = document.querySelector('[data-live="save"]'); if (el) el.textContent = (svSum(u) / 1000).toFixed(2); },
 });
 
-/* 11. END: calm ring around a small core. The last scene never morphs out. */
+/* 11. END: a lightning bolt, the mark of electricity, inside a dashed ring. Sparks run out from it; the bolt sways and flickers. */
+const ZAP = ["M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"];
+const ZC = [0, 0.1, 0];
+const SPK = Array.from({ length: 34 }, () => [rr(0, TAU), rr(0.25, 0.6), rr(2.1, 2.45)]);   // irregular spark directions, lengths, start radii
 def({
-  id: "end", title: "Demo", len: 170, spin: 0.045, tilt: 0.32, ring: 5.6,
+  id: "end", title: "Demo", len: 170,
   cam: { pos: [0, -1.8, 22], look: [0, -2.9, 0] },
   hud: () => ["CHF 4.2 M", "saved, Oct 2025 to Oct 2026"],
   build() {
     const b = new B();
-    shell(b, [0, 0, 0], 1.45, b.budget(0.18), C.primary, { jit: 0.02, a: 0.7, colFn: (d) => (d[0] + d[1] * 0.5 > 0.8 ? C.accent : C.primary) });
-    shell(b, [0, 0, 0], 1.2, b.budget(0.05), C.primarySoft, { solid: true, a: 0.3 });
-    const nr = b.budget(0.6);
-    for (let j = 0; j < nr; j++) { const a = rnd() * TAU, band = rnd(); const r = band < 0.15 ? rr(2.6, 3.0) : band < 0.75 ? rr(3.4, 5.6) : rr(5.9, 6.25); b.put([Math.cos(a) * r, gauss() * 0.04 * (r / 4), Math.sin(a) * r], rnd() < 0.06 ? C.accent : r < 5.6 && r > 3.4 ? C.primary : C.primarySoft, band < 0.75 ? 0.45 : 0.35, 0.8); }
+    tagAll(b, fromPath(b, ZAP, [24, 24], b.budget(0.36), { width: 4.4, at: ZC, col: C.primaryStrong, a: 0.62, depth: 0.12 }), 0);
+    tagAll(b, fromPath(b, ZAP, [24, 24], b.budget(0.1), { width: 4.4, at: [ZC[0], ZC[1], 0.15], stroke: 0.55, col: C.accent, a: 0.9 }), 0);
+    ring(b, ZC, 3.0, b.budget(0.06), C.primarySoft, { vertical: true, dashed: true, a: 0.5 });
+    const ns = b.budget(0.12);   // sparks: short streaks running outward between the bolt and the ring
+    for (let j = 0; j < ns; j++) { const i = b.put(ZC, rnd() < 0.35 ? C.accent : C.primary, 1, 0.9); if (i >= 0) { b.tag[i] = 2; b.x1[i] = rnd(); b.g[i] = Math.floor(rnd() * SPK.length); b.x3[i] = gauss() * 0.02; } }
     b.dust(); return b.order();
+  },
+  dyn(S, t, u, w) {
+    const b = S.b; const a = Math.sin(t * 0.5) * 0.3, ca = Math.cos(a), sa = Math.sin(a); const fl = 0.85 + 0.15 * Math.sin(t * 7.3) * Math.sin(t * 3.1);
+    for (let i = 0; i < N; i++) {
+      const tg = b.tag[i]; if (tg < 0) continue;
+      if (tg === 0) { const x = b.p[i * 3] - ZC[0], z = b.p[i * 3 + 2]; w.p[i * 3] = ZC[0] + x * ca - z * sa; w.p[i * 3 + 2] = x * sa + z * ca; w.a[i] = b.a[i] * fl; continue; }
+      const sp = SPK[b.g[i]]; const f = (b.x1[i] * 0.35 + t * 0.6 + b.g[i] * 0.37) % 1, r = sp[2] + f * sp[1], ang = sp[0] + b.x3[i];
+      w.p[i * 3] = ZC[0] + Math.cos(ang) * r; w.p[i * 3 + 1] = ZC[1] + Math.sin(ang) * r; w.p[i * 3 + 2] = 0; w.a[i] = Math.sin(f * Math.PI) * 0.8;
+    }
   },
 });
