@@ -8,3 +8,5 @@ __pycache__/
 .streamlit/secrets.toml
 *.log
 data/live/
+handout/
+handout.zip
