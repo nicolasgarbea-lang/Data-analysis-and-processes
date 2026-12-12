@@ -38,6 +38,15 @@ DEMAND_LAG_FEATURES = [
     "demand_trend_7d", "expected_demand_proxy",
 ]
 
+# Same-day morning demand (D 00:00-09:00, cutoff = issue time - 1 h); tested separately before deciding
+DEMAND_SAME_DAY_FEATURES = [
+    "demand_d_block_0",
+    "demand_d_block_1",
+    "demand_d_morning_mean_mw",
+    "demand_d_morning_ratio_7d",
+    "demand_d_morning_ratio_1d",
+]
+
 # hybrid weather of the delivery block / day (model inputs)
 WEATHER_FEATURES = [
     "temp_c", "temp_c_sq", "heating_degree", "cooling_degree", "radiation_wm2", "sunshine_min",

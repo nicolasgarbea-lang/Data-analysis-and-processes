@@ -386,6 +386,14 @@ blocks (§6.3). The weak spots are delivery days two days after a holiday, when 
 before delivery) was itself a holiday: there the MAE was 6.60 MW, against 4.55 MW on
 normal days (rolling period + October, `reports/model_notes_demand.md`).
 
+**Same-day morning demand test (D 00:00-09:00).** Assuming the DSO reads its own meters in near real time (up to
+09:00 local, one hour before the 10:00 forecast), we tested adding five same-day morning features (day D blocks 00-04
+and 04-08, the 00:00-09:00 mean, and its ratios to D-7 and D-1; `reports/same_day_demand_test.csv`). Overall MAE moved
+from 3.202 to 3.299 MW in September (+0.097 MW, Diebold-Mariano p = 0.436), from 3.362 to 3.366 MW in October
+(+0.003 MW, p = 0.966), and from 4.647 to 4.624 MW over the 11 rolling months (-0.023 MW, p = 0.540). Small gains in
+the night and early-morning blocks (-0.09 to -0.23 MW) were offset by slightly higher errors in daytime blocks. We
+therefore **did not keep** the same-day features and left the production demand model on its end-of-D-1 cutoff.
+
 ### 6.2 Price model
 
 <!-- table:price_metrics -->
